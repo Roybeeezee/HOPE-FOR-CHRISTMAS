@@ -139,12 +139,12 @@ const FB_CONFIG={apiKey:"AIzaSyCupSsN-_EfeaAVwyHfBNONK8d3_Wsi1qU",authDomain:"ho
 
 "use strict";
 /* ---------- state ---------- */
-const COLS = ["items","targets","tx","toys","toyTx","notes","sched","tasks","contacts","reg","trucks","pallets","presence","equip"];
-const S = {items:[],targets:[],tx:[],toys:[],toyTx:[],notes:[],sched:[],tasks:[],contacts:[],reg:[],trucks:[],pallets:[],presence:[],equip:[]};
+const COLS = ["items","targets","tx","toys","toyTx","notes","sched","tasks","contacts","reg","trucks","pallets","presence","equip","vols","locinfo"];
+const S = {items:[],targets:[],tx:[],toys:[],toyTx:[],notes:[],sched:[],tasks:[],contacts:[],reg:[],trucks:[],pallets:[],presence:[],equip:[],vols:[],locinfo:[]};
 const TEAM = ["Pastor Brandon","Kaela","Danny","Miguel","Johnny","Roy"];
 const AGES = ["0-2","3-5","6-8","9-11","12-14","15-17"];
 const GENDERS = ["Boy","Girl","Either"];
-const TABS = [["dash","🏠 Dashboard"],["stock","📦 Stock"],["log","✏️ Log"],["history","🕒 History"],["targets","🤝 Partners & Events"],["shop","🛒 Shopping List"],["items","🏷️ Items"],["toys","🎁 Toys"],["tasks","✅ Tasks"],["plan","📅 Notes & Schedule"],["contacts","📇 Contacts"],["equip","🧰 Event Equipment"]];
+const TABS = [["dash","🏠 Dashboard"],["stock","📦 Stock"],["log","✏️ Log"],["history","🕒 History"],["targets","🤝 Partners & Events"],["shop","🛒 Shopping List"],["items","🏷️ Items"],["toys","🎁 Toys"],["tasks","✅ Tasks"],["plan","📅 Notes & Schedule"],["contacts","📇 Contacts"],["equip","🧰 Event Equipment"],["vols","🙋 Volunteers"]];
 let tab = (location.hash||"").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab = "dash";
 let db = null, mode = "connecting", loaded = {}, toySub = "summary", moreOpen = false;
@@ -276,6 +276,207 @@ function ask(title, msg, ok){
 const mv = id => $("#ovl #"+id)?.value ?? "";
 
 
+
+/* ---------- Volunteers ---------- */
+let volLoc = "", vimp = {rows:[],text:"",dloc:""};
+const locs = () => S.targets.filter(t=>t.type==="location").sort(byName);
+const locShort = n => String(n||"").replace(/^hope for christmas\s*[-–—]\s*/i,"");
+const volsAt = id => S.vols.filter(v=>v.locId===id);
+const leadsAt = id => volsAt(id).filter(v=>v.role==="lead").sort(byName);
+function copyText(t,btn){
+  const done=()=>{ if(btn){ const o=btn.textContent; btn.textContent="Copied"; setTimeout(()=>{btn.textContent=o},1500); } };
+  try{ navigator.clipboard.writeText(t).then(done,()=>fb()); }catch(e){ fb(); }
+  function fb(){ const a=document.createElement("textarea"); a.value=t; document.body.appendChild(a); a.select(); try{document.execCommand("copy"); done();}catch(e){} a.remove(); }
+}
+function delVol(id){
+  const x=S.vols.find(q=>q.id===id);
+  const ups=(x&&x.role==="lead")?S.vols.filter(v=>v.leadId===id):[];
+  Promise.all([...ups.map(v=>{const {id:_,...r}=v; return put("vols",v.id,{...r,leadId:""});}), del("vols",id)]).catch(()=>{mode="error";render();});
+}
+function volRow(v){
+  return `<div style="display:flex;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b>${esc(v.name)}</b>${v.note?` <span class="small mute">${esc(v.note)}</span>`:""}
+  <div class="small">${v.phone?`<a href="tel:${esc(v.phone.replace(/[^\d+]/g,""))}">${esc(v.phone)}</a>`:'<span class="mute">no phone</span>'} · ${v.email?`<a href="mailto:${esc(v.email)}">${esc(v.email)}</a>`:'<span class="mute">no email</span>'}</div></div>
+  <div style="white-space:nowrap"><button class="link" data-act="editvol" data-id="${esc(v.id)}">Edit</button><button class="link" data-act="delvol" data-id="${esc(v.id)}">Remove</button></div></div>`;
+}
+function vVols(){
+  const L=locs();
+  const unplaced=S.vols.filter(v=>!v.locId||!L.some(l=>l.id===v.locId));
+  if(!volLoc || (volLoc!=="__un" && !L.some(l=>l.id===volLoc))) volLoc = L[0]?L[0].id:"__un";
+  const chips=L.map(l=>`<button class="btn sm ${volLoc===l.id?"":"alt"}" data-act="volloc" data-v="${esc(l.id)}">${esc(locShort(l.name))} (${volsAt(l.id).length})</button>`).join(" ")+(unplaced.length?` <button class="btn sm ${volLoc==="__un"?"":"alt"}" data-act="volloc" data-v="__un">Not placed (${unplaced.length})</button>`:"");
+  const steps=S.vols.length?"":`<div class="card"><h3 style="margin-top:0">Set up in 4 steps</h3><ol style="margin:0;padding-left:20px;line-height:1.7"><li>Tap <b>Import spreadsheet</b> and upload or paste your volunteer list.</li><li>Check each location. Fix anyone in the wrong spot with <b>Edit</b>.</li><li>Tap <b>Day-of plan</b> for each location and fill it in.</li><li>Tap <b>Email this location</b> to send everyone their info.</li></ol></div>`;
+  const head=`<div class="card"><div class="bar"><h2 style="margin:0">🙋 Volunteers</h2><div><button class="btn sm" data-act="volimport">Import spreadsheet</button> <button class="btn alt sm" data-act="newvol" data-role="volunteer">+ Add person</button></div></div>
+  <p class="small mute" style="margin-top:0">Each location has its own team leads, volunteers, plan and schedule.</p><div style="display:flex;gap:6px;flex-wrap:wrap">${chips||'<span class="mute small">No locations yet.</span>'}</div></div>`+steps;
+  if(volLoc==="__un"){
+    return head+`<div class="card"><h3 style="margin-top:0">Not placed at a location</h3><p class="small mute">Tap Edit and pick a location for each person.</p>${unplaced.sort(byName).map(volRow).join("")||'<span class="mute">Everyone is placed.</span>'}</div>`;
+  }
+  const loc=L.find(l=>l.id===volLoc); if(!loc) return head;
+  const leads=leadsAt(loc.id), vs=volsAt(loc.id).filter(v=>v.role!=="lead"), noLead=vs.filter(v=>!v.leadId||!leads.some(l=>l.id===v.leadId)).sort(byName);
+  const info=S.locinfo.find(x=>x.id===loc.id)||{};
+  const il=[["Arrive by",info.arrive],["Starts",info.start],["Address",info.address],["Parking",info.parking],["Check in",info.checkin],["Wear / bring",info.wear],["Contact",info.contact]].filter(r=>r[1]);
+  const noEmail=volsAt(loc.id).filter(v=>!v.email).length;
+  const infoCard=`<div class="card"><div class="bar"><h3 style="margin:0">${esc(locShort(loc.name))}: day-of plan</h3><div><button class="btn alt sm" data-act="volinfo" data-v="${esc(loc.id)}">Day-of plan</button> <button class="btn sm" data-act="volemail" data-v="${esc(loc.id)}">Email this location</button></div></div>
+  ${il.length||info.schedule||info.plan?`${il.map(r=>`<div class="small"><b>${esc(r[0])}:</b> ${esc(r[1])}</div>`).join("")}${info.plan?`<p class="small" style="white-space:pre-wrap;margin:8px 0 0"><b>Plan</b><br>${esc(info.plan)}</p>`:""}${info.schedule?`<p class="small" style="white-space:pre-wrap;margin:8px 0 0"><b>Schedule</b><br>${esc(info.schedule)}</p>`:""}${info.notes?`<p class="small" style="white-space:pre-wrap;margin:8px 0 0">${esc(info.notes)}</p>`:""}`:'<p class="small mute" style="margin:6px 0 0">Nothing filled in yet. Tap <b>Day-of plan</b>.</p>'}
+  <p class="small" style="margin:8px 0 0">${volsAt(loc.id).length} people · ${leads.length} team lead${leads.length===1?"":"s"}${noEmail?` · <span class="stamp in">${noEmail} NO EMAIL</span>`:""}</p></div>`;
+  const leadCards=leads.map(l=>{ const mine=vs.filter(v=>v.leadId===l.id).sort(byName);
+    return `<div class="card"><div class="bar"><div><span class="stamp out">TEAM LEAD</span> <b>${esc(l.name)}</b> <span class="small mute">${mine.length} volunteer${mine.length===1?"":"s"}</span></div><div><button class="link" data-act="newvol" data-role="volunteer" data-lead="${esc(l.id)}">+ Add volunteer</button><button class="link" data-act="editvol" data-id="${esc(l.id)}">Edit</button><button class="link" data-act="delvol" data-id="${esc(l.id)}">Remove</button></div></div>
+    <div class="small">${l.phone?`<a href="tel:${esc(l.phone.replace(/[^\d+]/g,""))}">${esc(l.phone)}</a>`:'<span class="mute">no phone</span>'} · ${l.email?`<a href="mailto:${esc(l.email)}">${esc(l.email)}</a>`:'<span class="mute">no email</span>'}</div>${mine.map(volRow).join("")||'<p class="small mute" style="margin:8px 0 0">No volunteers yet.</p>'}</div>`; }).join("");
+  const nl=`<div class="card"><h3 style="margin-top:0">Volunteers without a team lead (${noLead.length})</h3>${noLead.map(volRow).join("")||'<span class="mute small">None.</span>'}</div>`;
+  return head+infoCard+`<div style="display:flex;gap:8px;margin:0 0 10px"><button class="btn alt sm" data-act="newvol" data-role="lead">+ Add team lead</button></div>`+(leadCards||'<div class="card"><p class="mute small" style="margin:0">No team leads yet. Import the spreadsheet or tap + Add team lead.</p></div>')+(noLead.length||!leads.length?nl:"");
+}
+function volForm(v,role,leadId){
+  v=v||{role:role||"volunteer",leadId:leadId||"",locId:(volLoc&&volLoc!=="__un")?volLoc:""}; const L=locs();
+  const lp=(v.locId?leadsAt(v.locId):S.vols.filter(x=>x.role==="lead")).filter(x=>x.id!==v.id);
+  return `<h2>${v.id?"Edit":"Add"} person</h2><label>Name<input id="vf_name" value="${esc(v.name||"")}"></label>
+  <div class="row"><label>Email<input id="vf_email" type="email" inputmode="email" value="${esc(v.email||"")}"></label><label>Phone<input id="vf_phone" type="tel" value="${esc(v.phone||"")}"></label></div>
+  <div class="row"><label>Location<select id="vf_loc"><option value="">Not placed</option>${L.map(l=>`<option value="${esc(l.id)}"${v.locId===l.id?" selected":""}>${esc(locShort(l.name))}</option>`).join("")}</select></label>
+  <label>Role<select id="vf_role"><option value="volunteer"${v.role!=="lead"?" selected":""}>Volunteer</option><option value="lead"${v.role==="lead"?" selected":""}>Team lead</option></select></label></div>
+  <label>Team lead (for volunteers)<select id="vf_lead"><option value="">None yet</option>${lp.map(l=>`<option value="${esc(l.id)}"${v.leadId===l.id?" selected":""}>${esc(l.name)} (${esc(locShort(S.targets.find(t=>t.id===l.locId)?.name||"no location"))})</option>`).join("")}</select></label>
+  <label>Note (optional)<input id="vf_note" value="${esc(v.note||"")}" placeholder="Job, shirt size, availability…"></label><div id="vf_err"></div>
+  <div class="acts"><button class="btn alt" data-act="closem">Cancel</button><button class="btn" data-act="savevol" data-id="${esc(v.id||"")}">Save</button></div>`;
+}
+async function saveVol(id){
+  const name=mv("vf_name").trim(), err=m=>{ $("#ovl #vf_err").innerHTML=`<div class="err">${esc(m)}</div>`; };
+  if(!name) return err("Enter a name.");
+  const email=mv("vf_email").trim(); if(email && !/^\S+@\S+\.\S+$/.test(email)) return err("That email does not look right.");
+  const role=mv("vf_role"), old=id?S.vols.find(x=>x.id===id):null, locId=mv("vf_loc");
+  let leadId=role==="lead"?"":mv("vf_lead"); const ld=S.vols.find(x=>x.id===leadId); if(ld && ld.locId!==locId) leadId="";
+  try{ await put("vols", id||uid(), {name:name.slice(0,100),email:email.slice(0,120),phone:mv("vf_phone").trim().slice(0,40),locId,role,leadId,note:mv("vf_note").trim().slice(0,160),ts:old?.ts||Date.now()});
+    if(old && old.role==="lead" && role!=="lead"){ for(const v of S.vols.filter(x=>x.leadId===id)){ const {id:_,...r}=v; await put("vols",v.id,{...r,leadId:""}); } }
+    closeModal(); }catch(e){ mode="error"; render(); }
+}
+/* import */
+function parseTable(text){
+  text=String(text||"").replace(/^﻿/,""); const first=text.split(/\r?\n/).find(x=>x.trim())||"";
+  const d=first.includes("\t")?"\t":(first.split(";").length>first.split(",").length?";":",");
+  const rows=[]; let r=[],c="",q=false;
+  for(let i=0;i<text.length;i++){ const ch=text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){c+='"';i++;} else q=false; } else c+=ch; }
+    else if(ch==='"') q=true; else if(ch===d){ r.push(c); c=""; } else if(ch==="\n"||ch==="\r"){ if(ch==="\r"&&text[i+1]==="\n") i++; r.push(c); c=""; if(r.some(x=>x.trim())) rows.push(r); r=[]; } else c+=ch; }
+  r.push(c); if(r.some(x=>x.trim())) rows.push(r);
+  return rows.map(x=>x.map(y=>y.trim()));
+}
+function locMatch(str){
+  const s=String(str||"").toLowerCase().trim(); if(!s) return "";
+  const stop=new Set(["hope","christmas","for","the","and"]); const words=t=>t.toLowerCase().replace(/[^a-z ]/g," ").split(/\s+/).filter(w=>w.length>=4&&!stop.has(w));
+  const sw=words(s); let best="",bs=0;
+  for(const l of locs()){ const ln=locShort(l.name).toLowerCase(); let sc=0; if(s===ln||s===l.name.toLowerCase()) sc=99; else if(ln.includes(s)&&s.length>=4) sc=10; else sc=words(ln).filter(w=>sw.includes(w)).length; if(sc>bs){bs=sc;best=l.id;} }
+  return bs>0?best:"";
+}
+function volImportForm(){
+  const L=locs();
+  return `<h2>Import spreadsheet</h2><p class="small mute" style="margin-top:0">Columns it understands: <b>Name, Email, Phone, Location, Team Lead</b> (a <b>Role</b> column that says “lead” also works). Order does not matter if the first row has these titles.</p>
+  <div class="row"><label>Upload a file (.csv or .xlsx)<input type="file" id="vi_file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-volfile></label></div>
+  <label>Or paste it here (copy straight from Excel or Google Sheets)<textarea id="vi_text" rows="6" placeholder="Name, Email, Phone, Location, Team Lead">${esc(vimp.text||"")}</textarea></label>
+  <label>If a row has no location, put them at<select id="vi_dloc"><option value="">Leave not placed</option>${L.map(l=>`<option value="${esc(l.id)}"${vimp.dloc===l.id?" selected":""}>${esc(locShort(l.name))}</option>`).join("")}</select></label>
+  <div id="vi_out"></div><div class="acts"><button class="btn alt" data-act="voltemplate">Get blank template</button><button class="btn alt" data-act="closem">Cancel</button><button class="btn" data-act="volcheck">Check the list</button></div>`;
+}
+function volTemplate(){
+  const t="Name,Email,Phone,Location,Team Lead\r\nJane Smith,jane@example.com,713-555-0100,Woodlands,\r\nTom Lee,tom@example.com,713-555-0101,Woodlands,Jane Smith\r\n";
+  try{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([t],{type:"text/csv"})); a.download="volunteer-template.csv"; document.body.appendChild(a); a.click(); a.remove(); }catch(e){ copyText(t); }
+}
+document.addEventListener("change",async ev=>{
+  const f=ev.target; if(!f||!f.matches||!f.matches("[data-volfile]")||!f.files[0]) return; const file=f.files[0], box=$("#ovl #vi_text"), out=$("#ovl #vi_out");
+  try{
+    if(/\.xlsx?$/i.test(file.name)){
+      out.innerHTML='<p class="small mute">Reading the spreadsheet…</p>';
+      if(!window.XLSX) await loadScript("https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js");
+      const wb=XLSX.read(await file.arrayBuffer()); box.value=XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]]);
+    } else box.value=await file.text();
+    out.innerHTML='<p class="small">File loaded. Tap <b>Check the list</b>.</p>';
+  }catch(e){ out.innerHTML='<div class="err">Could not read that file. Open it, copy the cells, and paste them in the box instead.</div>'; }
+});
+function volCheck(){
+  const text=mv("vi_text"); vimp.text=text; vimp.dloc=mv("vi_dloc"); const out=$("#ovl #vi_out");
+  const rows=parseTable(text); if(!rows.length){ out.innerHTML='<div class="err">Nothing to read. Paste or upload your list.</div>'; return; }
+  const H=rows[0].map(x=>x.toLowerCase()); const hasHead=H.some(x=>/name|email|phone|location|lead/.test(x));
+  const find=re=>H.findIndex(x=>re.test(x));
+  const col=hasHead?{name:find(/name/),email:find(/e-?mail/),phone:find(/phone|mobile|cell/),loc:find(/location|site|campus|church/),lead:find(/lead|captain|leader|team/),role:find(/role|type|position/)}:{name:0,email:1,phone:2,loc:3,lead:4,role:-1};
+  if(col.name<0) col.name=hasHead?0:0;
+  const get=(r,i)=>i>=0&&i<r.length?r[i].trim():"";
+  const body=hasHead?rows.slice(1):rows; const people=[]; const bad=[];
+  body.forEach((r,n)=>{ const name=get(r,col.name); if(!name) return;
+    const email=get(r,col.email), role=get(r,col.role), leadName=get(r,col.lead);
+    const locText=get(r,col.loc); let locId=locMatch(locText)||vimp.dloc;
+    const isLead=/lead/i.test(role) || (leadName && leadName.toLowerCase()===name.toLowerCase());
+    if(email && !/^\S+@\S+\.\S+$/.test(email)) bad.push(name+": email looks wrong");
+    people.push({name:name.slice(0,100),email:/^\S+@\S+\.\S+$/.test(email)?email.slice(0,120):"",phone:get(r,col.phone).slice(0,40),locId:locId||"",role:isLead?"lead":"volunteer",leadName:isLead?"":leadName,locText}); });
+  const leadSet=new Set(people.filter(p=>p.leadName).map(p=>p.leadName.toLowerCase())); people.forEach(p=>{ if(p.role!=="lead" && leadSet.has(p.name.toLowerCase())){ p.role="lead"; p.leadName=""; } });
+  const keyOf=p=>p.name.toLowerCase()+"|"+p.locId, seen=new Set(S.vols.map(v=>v.name.toLowerCase()+"|"+v.locId)), seenE=new Set(S.vols.filter(v=>v.email).map(v=>v.email.toLowerCase()));
+  const fresh=[], dup=[]; people.forEach(p=>{ const k=keyOf(p); if(seen.has(k)||(p.email&&seenE.has(p.email.toLowerCase()))) dup.push(p); else { seen.add(k); if(p.email) seenE.add(p.email.toLowerCase()); fresh.push(p); } });
+  vimp.rows=fresh;
+  const unl=fresh.filter(p=>!p.locId), unm=fresh.filter(p=>p.locText&&!locMatch(p.locText)&&!vimp.dloc);
+  const noLeadFound=fresh.filter(p=>p.leadName && !fresh.some(q=>q.role==="lead"&&q.name.toLowerCase()===p.leadName.toLowerCase()&&q.locId===p.locId) && !S.vols.some(q=>q.role==="lead"&&q.name.toLowerCase()===p.leadName.toLowerCase()&&q.locId===p.locId));
+  const per=locs().map(l=>{const f=fresh.filter(p=>p.locId===l.id);return f.length?`<div class="small">${esc(locShort(l.name))}: <b>${f.length}</b> (${f.filter(p=>p.role==="lead").length} team leads)</div>`:"";}).join("");
+  out.innerHTML=`<div class="card" style="margin:10px 0"><p style="margin:0 0 6px"><b>${fresh.length}</b> people ready to add${dup.length?` · ${dup.length} already on the list (skipped)`:""}</p>${per}
+  ${unl.length?`<div class="err">${unl.length} have no location${unm.length?" that matches ("+esc([...new Set(unm.map(p=>p.locText))].slice(0,4).join(", "))+")":""}. They will go under “Not placed”. You can set the “put them at” box above and check again.</div>`:""}
+  ${noLeadFound.length?`<div class="err">${esc([...new Set(noLeadFound.map(p=>p.leadName))].slice(0,4).join(", "))} ${[...new Set(noLeadFound.map(p=>p.leadName))].length>4?"and more ":""}are named as team leads but are not rows in the list. They will be added as team leads by name only. Add their email and phone later with Edit.</div>`:""}
+  ${bad.length?`<div class="err">${esc(bad.slice(0,3).join("; "))}${bad.length>3?" …":""} (email left blank)</div>`:""}
+  ${fresh.length?`<button class="btn" style="margin-top:8px" data-act="volgo">Import ${fresh.length} people</button>`:""}</div>`;
+}
+async function volGo(){
+  const rows=vimp.rows, out=$("#ovl #vi_out"); if(!rows.length) return;
+  try{
+    const ids=new Map(); const ts=Date.now();
+    S.vols.filter(v=>v.role==="lead").forEach(v=>ids.set(v.locId+"|"+v.name.toLowerCase(),v.id));
+    for(const p of rows.filter(p=>p.role==="lead")){ const k=p.locId+"|"+p.name.toLowerCase(); const id=uid(); ids.set(k,id);
+      await put("vols",id,{name:p.name,email:p.email,phone:p.phone,locId:p.locId,role:"lead",leadId:"",note:"",ts}); }
+    for(const p of rows.filter(p=>p.role!=="lead"&&p.leadName)){ const k=p.locId+"|"+p.leadName.toLowerCase(); if(!ids.has(k)){ const id=uid(); ids.set(k,id); await put("vols",id,{name:p.leadName.slice(0,100),email:"",phone:"",locId:p.locId,role:"lead",leadId:"",note:"",ts}); } }
+    for(const p of rows.filter(p=>p.role!=="lead")){ const lid=p.leadName?(ids.get(p.locId+"|"+p.leadName.toLowerCase())||""):"";
+      await put("vols",uid(),{name:p.name,email:p.email,phone:p.phone,locId:p.locId,role:"volunteer",leadId:lid,note:"",ts}); }
+    const n=rows.length; vimp={rows:[],text:"",dloc:""}; closeModal(); flash=n+" people imported. Check each location below."; render();
+  }catch(e){ out.innerHTML='<div class="err">Something stopped part way. Reload the page and check the list before trying again.</div>'; }
+}
+/* day-of plan */
+function locInfoForm(id){
+  const l=locs().find(x=>x.id===id)||{}, i=S.locinfo.find(x=>x.id===id)||{};
+  const f=(k,lab,ph,type)=>`<label>${lab}<input id="li_${k}" value="${esc(i[k]||"")}" placeholder="${esc(ph||"")}"></label>`;
+  return `<h2>${esc(locShort(l.name||""))}: day-of plan</h2><p class="small mute" style="margin-top:0">Saturday, December 12, 2026. Only fill in what you know. This is what goes in the email.</p>
+  <div class="row">${f("arrive","Volunteers arrive by","7:30 am")}${f("start","Doors open / start","9:00 am")}</div>
+  ${f("address","Address","Street, city")}${f("parking","Parking","Where to park")}${f("checkin","Where to check in","Table by the front door")}${f("wear","What to wear / bring","Closed-toe shoes, volunteer shirt")}${f("contact","Day-of contact","Name and phone")}
+  <label>Plan for this location<textarea id="li_plan" rows="4" placeholder="How the day works here: stations, who runs what…">${esc(i.plan||"")}</textarea></label>
+  <label>Schedule (one per line)<textarea id="li_schedule" rows="5" placeholder="7:30 Team leads arrive&#10;8:00 Volunteers arrive&#10;9:00 Doors open">${esc(i.schedule||"")}</textarea></label>
+  <label>Anything else volunteers should know<textarea id="li_notes" rows="3">${esc(i.notes||"")}</textarea></label><div id="li_err"></div>
+  <div class="acts"><button class="btn alt" data-act="closem">Cancel</button><button class="btn" data-act="savelocinfo" data-v="${esc(id)}">Save</button></div>`;
+}
+async function saveLocInfo(id){
+  const o={}; ["arrive","start","address","parking","checkin","wear","contact"].forEach(k=>o[k]=mv("li_"+k).trim().slice(0,200)); ["plan","schedule","notes"].forEach(k=>o[k]=mv("li_"+k).trim().slice(0,2000));
+  try{ await put("locinfo",id,o); closeModal(); }catch(e){ mode="error"; render(); }
+}
+/* email */
+let emailLoc="";
+function mailList(){
+  const sel=mv("em_to"), id=emailLoc; let l=volsAt(id);
+  if(sel==="leads") l=l.filter(v=>v.role==="lead"); else if(sel.startsWith("team:")){ const lid=sel.slice(5); l=l.filter(v=>v.id===lid||v.leadId===lid); }
+  return [...new Set(l.map(v=>v.email).filter(Boolean))];
+}
+function mailBody(id){
+  const i=S.locinfo.find(x=>x.id===id)||{}, ln=[];
+  ln.push("Hi team,","","Thank you for serving at Hope for Christmas! Here is what you need for Saturday, December 12, 2026.","");
+  [["Where",i.address],["Arrive by",i.arrive],["Doors open",i.start],["Parking",i.parking],["Check in",i.checkin],["Wear / bring",i.wear],["Questions? Contact",i.contact]].forEach(([k,v])=>{ if(v) ln.push(k+": "+v); });
+  if(i.plan) ln.push("","Plan:",i.plan); if(i.schedule) ln.push("","Schedule:",i.schedule); if(i.notes) ln.push("",i.notes);
+  ln.push("","Thank you for helping bring hope to families this Christmas!","Hope For Christmas team"); return ln.join("\n");
+}
+function emailForm(id){
+  emailLoc=id; const l=locs().find(x=>x.id===id)||{}, leads=leadsAt(id), all=volsAt(id);
+  return `<h2>Email ${esc(locShort(l.name||""))}</h2><label>Send to<select id="em_to" data-emto><option value="all">Everyone at this location (${all.filter(v=>v.email).length} emails)</option><option value="leads">Team leads only (${leads.filter(v=>v.email).length})</option>${leads.map(t=>`<option value="team:${esc(t.id)}">${esc(t.name)}'s team (${all.filter(v=>(v.id===t.id||v.leadId===t.id)&&v.email).length})</option>`).join("")}</select></label>
+  <label>Subject<input id="em_subj" value="${esc("Hope for Christmas – "+locShort(l.name||"")+" – Saturday, Dec 12")}"></label>
+  <label>Message (you can change it)<textarea id="em_body" rows="12">${esc(mailBody(id))}</textarea></label><input type="hidden" id="em_list" value="1">
+  <p class="small mute" id="em_note"></p><div id="em_btns"></div><div class="acts"><button class="btn alt" data-act="mailcopymsg">Copy message</button><button class="btn alt" data-act="mailcopy">Copy emails</button><button class="btn" data-act="closem">Done</button></div>`;
+}
+function emailRefresh(){
+  const el=$("#ovl #em_btns"); if(!el) return; const l=mailList(), B=20, n=Math.ceil(l.length/B), sel=mv("em_to");
+  const all=volsAt(emailLoc).filter(v=>sel==="all"?true:sel==="leads"?v.role==="lead":(v.id===sel.slice(5)||v.leadId===sel.slice(5)));
+  const miss=all.filter(v=>!v.email).length;
+  $("#ovl #em_note").innerHTML=(l.length?`This opens your email app with everyone hidden in BCC${n>1?`, in ${n} batches of up to ${B}`:""}. Review it, then tap Send.`:"<b>No emails found for this group.</b>")+(miss?` ${miss} ${miss===1?"person has":"people have"} no email and will be skipped.`:"");
+  el.innerHTML=l.length?Array.from({length:n},(_,k)=>`<button class="btn" style="margin:4px 4px 0 0" data-act="mailgo" data-v="${k}">${n>1?"Email group "+(k+1)+" of "+n+" ("+Math.min(B,l.length-k*B)+")":"Open in my email ("+l.length+")"}</button>`).join(""):"";
+}
+function mailGo(k){
+  const l=mailList().slice(k*20,k*20+20); if(!l.length) return;
+  location.href="mailto:?bcc="+encodeURIComponent(l.join(","))+"&subject="+encodeURIComponent(mv("em_subj"))+"&body="+encodeURIComponent(mv("em_body"));
+}
+document.addEventListener("change",ev=>{ if(ev.target&&ev.target.matches&&ev.target.matches("[data-emto]")) emailRefresh(); });
+new MutationObserver(()=>{ if($("#ovl #em_btns") && !$("#ovl #em_btns").innerHTML && !$("#ovl #em_note").innerHTML) emailRefresh(); }).observe(document.documentElement,{childList:true,subtree:true});
+
 /* ---------- Event equipment ---------- */
 let equipView = "item";
 const EQ_SRC = {own:"We have it", borrow:"Borrowing it", get:"Need to get it"};
@@ -353,20 +554,21 @@ function render(){
   const ae = document.activeElement;
   if(ae && /INPUT|SELECT|TEXTAREA/.test(ae.tagName) && $("#main").contains(ae) && !$("#ovl").innerHTML){ renderDeferred = true; return; }
   renderDeferred = false;
-  const MAIN=["dash","stock","toys","tasks"], inReg=(tab==="toys"&&toySub==="reg");
+  const MAIN=["dash","stock","toys","tasks","vols"], inReg=(tab==="toys"&&toySub==="reg");
   const lab=k=>(TABS.find(t=>t[0]===k)||[k,k])[1];
   const mainBtns=MAIN.slice(0,3).map(k=>`<button data-act="${k==="toys"?"go":"tab"}" ${k==="toys"?'data-tab="toys" data-toysub="summary"':'data-v="'+k+'"'} class="${(k===tab&&!(k==="toys"&&inReg))?"on":""}">${esc(k==="dash"?"🏠 Home":lab(k))}</button>`).join("");
   const regBtn=`<button data-act="go" data-tab="toys" data-toysub="reg" class="${inReg?"on":""}">🎁 Registry</button>`;
   const taskBtn=`<button data-act="tab" data-v="tasks" class="${tab==="tasks"?"on":""}">${esc(lab("tasks"))}</button>`;
+  const volBtn=`<button data-act="tab" data-v="vols" class="${tab==="vols"?"on":""}">${esc(lab("vols"))}</button>`;
   const moreOn=!MAIN.includes(tab);
   const moreBtn=`<button data-act="more" class="${moreOn||moreOpen?"on":""}">⋯ More</button>`;
   const moreRow=(moreOpen||moreOn)?TABS.filter(t=>!MAIN.includes(t[0])).map(([k,l])=>`<button data-act="tab" data-v="${k}" class="${k===tab?"on":""}" style="font-size:.85em">${esc(l)}</button>`).join(""):"";
-  $("#nav").innerHTML = mainBtns+regBtn+taskBtn+moreBtn+moreRow;
+  $("#nav").innerHTML = mainBtns+regBtn+taskBtn+volBtn+moreBtn+moreRow;
   let h = "";
   if(mode==="local") h += `<div class="banner"><b>Numbers not showing?</b> This copy isn't connected to the team's records, so it shows zeros and nothing you enter is saved. Open the app from the link below while signed in to Claude, not from a downloaded or forwarded file.<br><a href="https://claude.ai/artifact/2rucU8SmwPcWDNFKsbshva" target="_blank" rel="noopener"><b>Open the team app</b></a> &nbsp; <button class="btn alt sm" data-act="retryconn">Try again</button></div>`;
   if(mode==="error") h += `<div class="banner"><b>Sync problem.</b> Your last change may not have saved. Reload the page and check before re-entering anything.</div>`;
   if(mode==="live" && !COLS.every(c=>loaded[c])) h += `<div class="banner">Loading records…</div>`;
-  h += ({dash:vDash,stock:vStock,log:vLog,history:vHistory,targets:vTargets,shop:vShop,items:vItems,toys:vToys,plan:vPlan,tasks:vTasks,contacts:vContacts,equip:vEquip})[tab]();
+  h += ({dash:vDash,stock:vStock,log:vLog,history:vHistory,targets:vTargets,shop:vShop,items:vItems,toys:vToys,plan:vPlan,tasks:vTasks,contacts:vContacts,equip:vEquip,vols:vVols})[tab]();
   $("#main").innerHTML = h;
   if(flash && flash!==lastFlash){ lastFlash=flash; confetti(); } else if(!flash){ lastFlash=""; }
   if(pendingSelect){ const el=$("#"+pendingSelect.id); if(el){ el.value=pendingSelect.value; el.dispatchEvent(new Event("change",{bubbles:true})); } pendingSelect=null; }
@@ -1829,6 +2031,22 @@ document.addEventListener("click", async e=>{
     case "savedrop": saveDrop(); break;
     case "savesort": saveSort(); break;
     case "newloc": window.__newTargetFromLog=null; openModal(targetForm({type:"location",needs:[]})); break;
+    case "volloc": volLoc=v; render(); break;
+    case "newvol": openModal(volForm(null,b.dataset.role||"volunteer",b.dataset.lead||"")); break;
+    case "editvol": openModal(volForm(S.vols.find(x=>x.id===id))); break;
+    case "savevol": saveVol(id); break;
+    case "delvol": { const x=S.vols.find(q=>q.id===id); if(x && await ask("Remove "+x.name+"?", x.role==="lead"?"Their volunteers stay on the list without a team lead.":"","Remove")) delVol(id); break; }
+    case "volimport": openModal(volImportForm()); break;
+    case "volcheck": volCheck(); break;
+    case "volgo": volGo(); break;
+    case "voltemplate": volTemplate(); break;
+    case "volinfo": openModal(locInfoForm(v)); break;
+    case "savelocinfo": saveLocInfo(v); break;
+    case "volemail": openModal(emailForm(v)); break;
+    case "mailgo": mailGo(+v); break;
+    case "mailcopy": copyText(mv("em_list")?mailList().join(", "):"", b); break;
+    case "mailcopymsg": copyText(mv("em_body"), b); break;
+    case "mailrefresh": emailRefresh(); break;
     case "equipview": equipView=v; render(); break;
     case "newequip": openModal(equipForm()); break;
     case "editequip": openModal(equipForm(S.equip.find(x=>x.id===id))); break;
