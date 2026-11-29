@@ -223,6 +223,7 @@ function subscribe(col){
     render();
     if(COLS.every(c=>loaded[c])){ regSync(); wvPhotoSync(); truckTask(); if(!window.__presOnce){ window.__presOnce=true; presJoin(); } }
     if(fbMode && COLS.every(c=>loaded[c])) autoSeed();
+    if(db && COLS.every(c=>loaded[c])) locSeed();
   }, ()=>{ mode="error"; render(); });
 }
 async function init(){
@@ -856,6 +857,19 @@ async function autoSeed(){
     const ref=db.collection("meta").doc("seed"), m=await ref.get();
     if(m.exists || S.tx.length || S.items.length) return;
     await loadWV(); await loadAZ();
+    await ref.set({at:Date.now()});
+  }catch(e){}
+}
+const HFC_LOCS=[["loc-katy","Hope for Christmas - Katy Westlake Firehouse"],["loc-woodlands","Hope for Christmas - Woodlands"],["loc-westhouston","Hope for Christmas - West Houston"]];
+async function locSeed(){
+  if(window.__locSeeding) return; window.__locSeeding=true;
+  try{
+    const ref=db.collection("meta").doc("locs1"), m=await ref.get();
+    if(m.exists) return;
+    for(const [id,name] of HFC_LOCS){
+      if(S.targets.some(t=>t.id===id||t.name.toLowerCase()===name.toLowerCase())) continue;
+      await put("targets",id,{name,type:"location",date:"",needs:[]});
+    }
     await ref.set({at:Date.now()});
   }catch(e){}
 }
