@@ -882,9 +882,10 @@ const RSTOP=new Set(["the","and","for","with","set","toy","toys","kids","kid","l
 function rwords(t){ return String(t||"").toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w.length>=3&&!RSTOP.has(w)); }
 function regImportForm(){
   return `<h2>Update from registry export</h2><p class="small mute" style="margin-top:0">On the registry website, download the list of gifts (Excel or CSV) and upload it here. It updates the Bought numbers. Nothing changes until you tap <b>Apply</b>.</p>
-  <div class="row"><label>Upload the file (.csv or .xlsx)<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-regfile></label></div>
-  <label>Or paste the table here (copy the cells straight from the website or Excel)<textarea id="rx_text" rows="5" placeholder="Item, Desired, Purchased">${esc(regx.text||"")}</textarea></label>
-  <div id="rx_out"></div><div class="acts"><button class="btn alt" data-act="closem">Cancel</button><button class="btn" data-act="regcheck">Check it</button></div>`;
+  <div class="row"><label style="font-weight:700">Step 1. Choose the file (Excel or CSV)<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-regfile style="font-size:16px;padding:14px"></label></div>
+  <p class="small mute" style="margin:2px 0 8px">It checks the file by itself. Then look at the changes and tap Apply.</p>
+  <details style="margin:6px 0"><summary class="small">No file? Paste the table instead</summary><textarea id="rx_text" rows="5" placeholder="Item, Desired, Purchased">${esc(regx.text||"")}</textarea></details>
+  <div id="rx_out"></div><div class="acts"><button class="btn alt" data-act="closem">Cancel</button><button class="btn alt" data-act="regcheck">Check pasted table</button></div>`;
 }
 document.addEventListener("change",async ev=>{
   const f=ev.target; if(!f||!f.matches||!f.matches("[data-regfile]")||!f.files[0]) return; const file=f.files[0], box=$("#ovl #rx_text"), out=$("#ovl #rx_out");
@@ -896,7 +897,7 @@ document.addEventListener("change",async ev=>{
       for(const n of wb.SheetNames){ const c=XLSX.utils.sheet_to_csv(wb.Sheets[n]); if(c.length>best.length) best=c; }
       box.value=best;
     } else box.value=await file.text();
-    out.innerHTML='<p class="small">File loaded. Tap <b>Check it</b>.</p>';
+    regCheck();
   }catch(e){ out.innerHTML='<div class="err">Could not read that file. Open it, copy the cells, and paste them in the box instead.</div>'; }
 });
 function regCheck(){
@@ -921,7 +922,7 @@ function regCheck(){
   out.innerHTML=`<div class="small" style="margin:8px 0"><b>${used.size}</b> of ${reg.length} items found in the file. <b>${changes.length}</b> will change, ${same.length} already match.</div>
   ${changes.length?`<div style="max-height:220px;overflow:auto;border:1px solid #0002;border-radius:10px;padding:6px 10px">${changes.map(c=>`<div class="small" style="padding:3px 0"><b>${esc(c.name)}</b>: ${c.from} → <b>${c.to}</b>${c.to<c.from?' <span style="color:#b3202a">(lower)</span>':""}</div>`).join("")}</div>`:'<p class="small">Nothing to change.</p>'}
   ${unmatched.length?`<p class="small" style="color:#b3202a">Not matched, so skipped: ${unmatched.map(esc).join("; ")}</p>`:""}
-  ${missing.length?`<p class="small mute">Not in the file, left as they are: ${missing.map(esc).join("; ")}</p>`:""}
+  ${missing.length?`<p class="small mute">${missing.length} item${missing.length>1?"s":""} not in the file, left as they are.</p>`:""}
   ${changes.length?`<div class="acts"><button class="btn" data-act="regapply">Apply ${changes.length} change${changes.length>1?"s":""}</button></div>`:""}`;
 }
 async function regApply(){
