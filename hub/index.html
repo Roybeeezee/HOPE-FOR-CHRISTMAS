@@ -95,7 +95,7 @@ async function init(){
 }
 async function seed(){
   if(window.__seeding||!db) return; window.__seeding=true;
-  try{ const ref=db.collection("meta").doc("hubseed"), m=await ref.get(); if(m.exists) return;
+  try{ const ref=db.collection("meta").doc("hubseed"), m=await ref.get(); if(!m.exists){
     if(!L("projects").length){
       await put("hc_projects","p-hfc",{name:"Hope For Christmas",desc:"Christmas shopping mall for families in need, held with local schools, at three locations.",status:"Active",theme:"Christmas",link:"../",start:"2026-11-01",end:"2026-12-31"});
       await put("hc_projects","p-doh",{name:"Days of Hope",desc:"",status:"Planning",theme:"Sunrise",link:"",start:"",end:""});
@@ -104,7 +104,12 @@ async function seed(){
       await put("hc_events","e-truck",{title:"18-wheeler delivery",date:"2026-12-01",time:"8:30 am",project:"p-hfc",venue:"",status:"Confirmed",plan:"Photograph the paperwork, count pallets, then log each pallet.",schedule:"",notes:"Johnny and Roy are on the truck."});
       await put("hc_events","e-hfc",{title:"Hope For Christmas",date:"2026-12-12",time:"9:00 am",project:"p-hfc",venue:"Katy Westlake Firehouse, Woodlands, West Houston",status:"Confirmed",plan:"",schedule:"",notes:"Each location has its own team, plan and schedule in the Hope For Christmas app."});
     }
-    await ref.set({at:Date.now()}); }catch(e){}
+    await ref.set({at:Date.now()}); } }catch(e){}
+  try{ const r2=db.collection("meta").doc("hubseed2"), m2=await r2.get(); if(m2.exists) return;
+    if(!L("projects").some(p=>p.id==="p-hcd")) await put("hc_projects","p-hcd",{name:"Hope City Day",desc:"Held every October.",status:"Planning",theme:"Ocean",link:"",start:"2027-10-22",end:"2027-10-22"});
+    if(!L("events").some(e=>e.id==="e-hcd")) await put("hc_events","e-hcd",{title:"Hope City Day",date:"2027-10-22",time:"",project:"p-hcd",venue:"",status:"Planning",plan:"",schedule:"",notes:""});
+    const d=L("projects").find(p=>p.id==="p-doh"); if(d&&!d.desc){ const {id:_,...r}=d; await put("hc_projects","p-doh",{...r,desc:"A community service initiative hosted by Hope City in Houston, held in July and centered around National Serve Day."}); }
+    await r2.set({at:Date.now()}); }catch(e){}
 }
 /* generic form */
 function opts(type){
