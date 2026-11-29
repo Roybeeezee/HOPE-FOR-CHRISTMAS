@@ -869,11 +869,66 @@ function regView(){
   const byAge=AGES.map(a=>{ const rs=rows.filter(r=>regAge(r)===a); return {a,n:rs.length,w:rs.reduce((x,r)=>x+r.want,0),b:rs.reduce((x,r)=>x+r.bought,0),ar:rs.reduce((x,r)=>x+(r.arrived||0),0)}; });
   const ageBox=`<div style="border:1px solid #0002;border-radius:12px;padding:10px;margin:8px 0"><b>Registry gifts by age</b><div class="small mute" style="margin-bottom:6px">Bought so far, and how many have arrived here</div>${byAge.map(x=>`<div class="bar" style="margin:3px 0"><span>Ages ${x.a}${x.n?"":" <span class='mute'>(no registry items)</span>"}</span><span><b>${num(x.b)}</b> bought · ${num(x.ar)} arrived</span></div>`).join("")}</div>`;
   return `<div class="card"><h2>🎁 Amazon registry gifts</h2>
-  <p class="small mute" style="margin-top:0"><b>${num(tb)}</b> bought of ${num(tw)} wanted. <b>${num(ta)}</b> have arrived here. Bought counts last refreshed ${esc(REG_AT)}. Tap +1 when a box arrives, then add the toys to stock under Log toys.</p>${ageBox}
+  <p class="small mute" style="margin-top:0"><b>${num(tb)}</b> bought of ${num(tw)} wanted. <b>${num(ta)}</b> have arrived here. Bought counts last updated ${esc(regAt(rows))}.</p><p><button class="btn" data-act="regimp">Update from registry export</button></p><p class="small mute" style="margin-top:0"> Tap +1 when a box arrives, then add the toys to stock under Log toys.</p>${ageBox}
   ${rows.map(r=>{const w=Math.min(100,Math.round(r.bought/r.want*100)),tr=r.bought-(r.arrived||0);return `<div style="padding:8px 0;border-top:1px solid #0001"><div><b>${esc(r.name)}</b> <select data-regage="${esc(r.id)}" style="font-size:13px;padding:2px 4px;margin-left:4px">${AGES.map(a=>`<option value="${a}"${regAge(r)===a?" selected":""}>Ages ${a}</option>`).join("")}</select></div>
   <div class="small mute">Bought ${r.bought} · Arrived ${r.arrived||0}${tr>0?` · <b>${tr} on the way</b>`:""}</div>
   <div style="height:6px;background:#0002;border-radius:3px;margin:4px 0"><div style="height:6px;width:${w}%;background:var(--brand,#b3202a);border-radius:3px"></div></div>
   <button class="btn alt" data-act="regarr" data-id="${esc(r.id)}" data-d="1"${tr<=0?" disabled":""}>+1 arrived</button> <button class="btn alt" data-act="regarr" data-id="${esc(r.id)}" data-d="-1"${(r.arrived||0)<=0?" disabled":""}>-1</button></div>`}).join("")}</div>`;
+}
+function regAt(rows){ const a=rows.map(r=>r.at||"").filter(Boolean).sort(); return a.length?a[a.length-1]:REG_AT; }
+function nowCT(){ try{ const p=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).formatToParts(new Date()).reduce((o,x)=>(o[x.type]=x.value,o),{}); return p.year+"-"+p.month+"-"+p.day+" "+(p.hour==="24"?"00":p.hour)+":"+p.minute+" CT"; }catch(e){ return new Date().toISOString().slice(0,16).replace("T"," ")+" UTC"; } }
+let regx={text:"",plan:null};
+const RSTOP=new Set(["the","and","for","with","set","toy","toys","kids","kid","large","extra","pack","piece","game","games","board"]);
+function rwords(t){ return String(t||"").toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w.length>=3&&!RSTOP.has(w)); }
+function regImportForm(){
+  return `<h2>Update from registry export</h2><p class="small mute" style="margin-top:0">On the registry website, download the list of gifts (Excel or CSV) and upload it here. It updates the Bought numbers. Nothing changes until you tap <b>Apply</b>.</p>
+  <div class="row"><label>Upload the file (.csv or .xlsx)<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-regfile></label></div>
+  <label>Or paste the table here (copy the cells straight from the website or Excel)<textarea id="rx_text" rows="5" placeholder="Item, Desired, Purchased">${esc(regx.text||"")}</textarea></label>
+  <div id="rx_out"></div><div class="acts"><button class="btn alt" data-act="closem">Cancel</button><button class="btn" data-act="regcheck">Check it</button></div>`;
+}
+document.addEventListener("change",async ev=>{
+  const f=ev.target; if(!f||!f.matches||!f.matches("[data-regfile]")||!f.files[0]) return; const file=f.files[0], box=$("#ovl #rx_text"), out=$("#ovl #rx_out");
+  try{
+    if(/\.xlsx?$/i.test(file.name)){
+      out.innerHTML='<p class="small mute">Reading the spreadsheet…</p>';
+      if(!window.XLSX) await loadScript("https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js");
+      const wb=XLSX.read(await file.arrayBuffer()); let best="";
+      for(const n of wb.SheetNames){ const c=XLSX.utils.sheet_to_csv(wb.Sheets[n]); if(c.length>best.length) best=c; }
+      box.value=best;
+    } else box.value=await file.text();
+    out.innerHTML='<p class="small">File loaded. Tap <b>Check it</b>.</p>';
+  }catch(e){ out.innerHTML='<div class="err">Could not read that file. Open it, copy the cells, and paste them in the box instead.</div>'; }
+});
+function regCheck(){
+  const text=mv("rx_text"); regx.text=text; const out=$("#ovl #rx_out"); regx.plan=null;
+  const rows=parseTable(text); if(rows.length<2){ out.innerHTML='<div class="err">Nothing to read. Upload the file or paste the table, with the title row on top.</div>'; return; }
+  let hi=rows.findIndex(r=>r.some(x=>/purchas|bought|received|fulfil/i.test(x))&&r.some(x=>/item|product|gift|name|title|description/i.test(x)));
+  if(hi<0){ out.innerHTML='<div class="err">I could not find the columns. The first row needs a title for the item (like “Item” or “Gift”) and a title for how many were bought (like “Purchased”). Send the file to Roy and he will fix it.</div>'; return; }
+  const H=rows[hi].map(x=>x.toLowerCase()), find=re=>H.findIndex(x=>re.test(x));
+  const cN=find(/item|product|gift|title|name|description/), cB=find(/purchas|bought|received|fulfil/), cW=find(/desired|wanted|requested|needed|want/);
+  const num=v=>{ const n=parseInt(String(v||"").replace(/[^0-9-]/g,""),10); return isNaN(n)?null:n; };
+  const reg=S.reg.slice().sort((a,b)=>a.id.localeCompare(b.id)), used=new Set(), changes=[], same=[], unmatched=[];
+  for(const r of rows.slice(hi+1)){
+    const name=(r[cN]||"").trim(), b=num(r[cB]); if(!name||b===null) continue;
+    const w=rwords(name); let best=null,bs=0;
+    for(const g of reg){ if(used.has(g.id)) continue; const gw=rwords(g.name); if(!gw.length||!w.length) continue; const sh=gw.filter(x=>w.includes(x)).length, sc=sh/Math.min(gw.length,w.length)+sh/100; if(sc>bs){bs=sc;best=g;} }
+    if(!best||bs<0.5){ unmatched.push(name); continue; }
+    used.add(best.id); const nw=cW>=0?num(r[cW]):null, want=nw&&nw>0?nw:best.want;
+    if(b!==best.bought||want!==best.want) changes.push({id:best.id,name:best.name,from:best.bought,to:b,want}); else same.push(best.name);
+  }
+  const missing=reg.filter(g=>!used.has(g.id)).map(g=>g.name);
+  regx.plan=changes;
+  out.innerHTML=`<div class="small" style="margin:8px 0"><b>${used.size}</b> of ${reg.length} items found in the file. <b>${changes.length}</b> will change, ${same.length} already match.</div>
+  ${changes.length?`<div style="max-height:220px;overflow:auto;border:1px solid #0002;border-radius:10px;padding:6px 10px">${changes.map(c=>`<div class="small" style="padding:3px 0"><b>${esc(c.name)}</b>: ${c.from} → <b>${c.to}</b>${c.to<c.from?' <span style="color:#b3202a">(lower)</span>':""}</div>`).join("")}</div>`:'<p class="small">Nothing to change.</p>'}
+  ${unmatched.length?`<p class="small" style="color:#b3202a">Not matched, so skipped: ${unmatched.map(esc).join("; ")}</p>`:""}
+  ${missing.length?`<p class="small mute">Not in the file, left as they are: ${missing.map(esc).join("; ")}</p>`:""}
+  ${changes.length?`<div class="acts"><button class="btn" data-act="regapply">Apply ${changes.length} change${changes.length>1?"s":""}</button></div>`:""}`;
+}
+async function regApply(){
+  const plan=regx.plan||[]; if(!plan.length) return; const out=$("#ovl #rx_out"); const at=nowCT();
+  try{ for(const c of plan){ const d=S.reg.find(x=>x.id===c.id); if(!d) continue; const {id:_i,...rest}=d; await put("reg",c.id,{...rest,bought:c.to,want:c.want,at,arrived:Math.min(rest.arrived||0,c.to)}); }
+    regx={text:"",plan:null}; closeModal(); flash="Registry updated: "+plan.length+" item"+(plan.length>1?"s":"")+"."; render();
+  }catch(e){ out.innerHTML='<div class="err">Could not save. Check the connection and tap Apply again.</div>'; }
 }
 async function regArr(id,d){
   const r=S.reg.find(x=>x.id===id); if(!r) return;
@@ -2008,6 +2063,9 @@ document.addEventListener("click", async e=>{
     case "qkdismiss": lastSave=null; render(); break;
     case "more": moreOpen=!moreOpen; render(); break;
     case "regarr": regArr(b.dataset.id,+b.dataset.d); break;
+    case "regimp": openModal(regImportForm()); break;
+    case "regcheck": regCheck(); break;
+    case "regapply": regApply(); break;
     case "toysub": toySub=v; flash=""; render(); break;
     case "logsub": logSub=v; flash=""; render(); break;
     case "addline": ship.lines.push({itemId:"",qty:"",unit:"unit",tgt:""}); render(); break;
