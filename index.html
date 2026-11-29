@@ -1837,7 +1837,7 @@ function csvFor(kind){
 /* ---------- events ---------- */
 
 /* ---------- quick logging: truck (pallet by pallet) + hand donation ---------- */
-const GEM_KEY="", GEM_MODEL="gemini-2.5-flash";
+const GEM_KEY="AQ.Ab8RN6KYHvgyQvKuVlqsCsPod6IpPIaHfq-lwrTSeZnmRkHBiA", GEM_MODEL="gemini-2.5-flash";
 let qk={kind:"truck",type:"goods"}, qkPh={}, qkDocs=[], qkPal={}, qkBig={}, qkBigR={}, lastSave=null;
 function gemKey(){ let k=GEM_KEY; try{ if(!k) k=localStorage.getItem("hfc_gk")||""; }catch(e){} if(!k){ k=prompt("Paste the photo-reading key (ask Roy)")||""; if(k){ try{localStorage.setItem("hfc_gk",k.trim())}catch(e){} } } return (k||"").trim(); }
 async function bigImg(blob){
