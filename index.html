@@ -1525,7 +1525,7 @@ function donorBlock(p){
   const nd=newDonors(); dsel[p]="";
   return `<div style="background:#f3f8ee;border:1px solid #bcd7ad;border-radius:12px;padding:10px 12px;margin:10px 0"><b>Donor details</b> <span class="small mute">for the thank-you</span>
   ${nd.length?`<div class="small" style="margin:6px 0 4px">Signed in on their own phone. Tap a name:</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">${nd.slice(0,12).map(d=>`<button class="btn alt" data-act="donorpick" data-p="${p}" data-id="${esc(d.id)}" style="padding:8px 12px">${esc(d.name||"Unnamed")}</button>`).join("")}</div>`:""}
-  <div class="row"><label>Full name<input id="${p}_dn" autocomplete="off"></label><label>Phone<input id="${p}_dp" type="tel" inputmode="tel" autocomplete="off"></label><label>Email<input id="${p}_de" type="email" inputmode="email" autocomplete="off"></label></div>
+  <div class="row"><label>Full name<input id="${p}_dn" autocomplete="off"></label><label>Phone (optional)<input id="${p}_dp" type="tel" inputmode="tel" autocomplete="off"></label><label>Email (required)<input id="${p}_de" type="email" inputmode="email" autocomplete="off"></label></div>
   <button class="link" data-act="donorqr">Show the sign-in QR code for donors</button></div>`;
 }
 let partQ="", dropPartner="", partShow=40;
@@ -1621,6 +1621,7 @@ async function saveDrop(){
   const by=$("#dp_by").value.trim(), date=$("#dp_date").value, nt=$("#dp_note").value.trim(), dn=readDonor("dp"); const pid=readPartner("dp"); const pn=pid?((S.partners||[]).find(x=>x.id===pid)||{}):{}; const who=$("#dp_who").value.trim()||dn.name||pn.org||pn.name||"";
   if(!by) return err("Counted by is required.");
   if(!date) return err("Pick a date.");
+  if(!dn.email&&!(pn.email)) return err("Donor email is required. Phone is optional.");
   const ops=[]; let total=0;
   for(const a of AGES) for(const g of GENDERS){
     const el=$(`#dp_${a}_${g}`); if(!el||el.value==="") continue;
@@ -2083,6 +2084,7 @@ async function qkSave(more){
   if(!pal) rememberName(by);
   const dn=pal?{id:"",name:"",phone:"",email:""}:readDonor("qkd"), pid=pal?"":readPartner("qkd"), pnn=pid?((S.partners||[]).find(x=>x.id===pid)||{}):{};
   const from=pal?qk.truck.from:(dn.name||pnn.org||pnn.name||"");
+  if(!pal && !dn.email && !pnn.email) return err("Donor email is required. Phone is optional.");
   if(pal && !qkPal.P && !qk.pallet.photo) return err("Take a photo of the whole pallet first.");
   const rows=[...document.querySelectorAll("#ovl .qkrow")].map(r=>({rid:r.dataset.rid,name:r.querySelector(".qk-name").value.trim(),qty:Math.round(parseFloat(r.querySelector(".qk-qty").value)),per:Math.round(parseFloat(r.querySelector(".qk-per").value))||0,age:r.querySelector(".qk-age")?.value})).filter(r=>r.name||r.qty);
   if(!rows.length) return err("Add at least one line.");

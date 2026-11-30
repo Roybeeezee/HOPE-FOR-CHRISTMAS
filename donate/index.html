@@ -16,10 +16,10 @@ button:disabled{opacity:.6}.err{color:#b3202a;font-size:17px;margin-top:12px;min
 <main>
 <div id="form">
 <h1>Thank you for giving!</h1>
-<p>Your name and a phone or email so we can say thank you. 20 seconds.</p>
+<p>Your name and email so we can say thank you. 20 seconds.</p>
 <form id="f" novalidate>
 <label for="n">Full name</label><input id="n" autocomplete="name" required>
-<label for="p">Phone number</label><input id="p" type="tel" inputmode="tel" autocomplete="tel">
+<label for="p">Phone number <span style="font-weight:400">(optional)</span></label><input id="p" type="tel" inputmode="tel" autocomplete="tel">
 <label for="e">Email</label><input id="e" type="email" inputmode="email" autocomplete="email">
 <div class="hp"><input id="w" tabindex="-1" autocomplete="off"></div>
 <div class="err" id="err" role="alert"></div>
@@ -36,10 +36,8 @@ document.getElementById("f").addEventListener("submit",function(ev){
   var n=$("n").value.trim(), p=$("p").value.trim(), e=$("e").value.trim();
   if($("w").value) return;
   if(n.length<2) return err.textContent="Please type your full name.";
-  var hasP=p.replace(/\D/g,"").length>=7;
-  if(p&&!hasP) return err.textContent="Please check your phone number.";
-  if(e&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return err.textContent="Please check your email address.";
-  if(!hasP&&!e) return err.textContent="Please add a phone number or an email so we can thank you.";
+  if(p&&p.replace(/\D/g,"").length<7) return err.textContent="Please check your phone number.";
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return err.textContent="Please check your email address.";
   var b=$("b"); b.disabled=true; b.textContent="Sending…";
   fetch(URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fields:{name:{stringValue:n.slice(0,100)},phone:{stringValue:p.slice(0,30)},email:{stringValue:e.slice(0,120)},logged:{booleanValue:false},src:{stringValue:"qr"},ts:{integerValue:String(Date.now())},date:{stringValue:new Date().toISOString().slice(0,10)}}})})
   .then(function(r){ if(!r.ok) throw 0; $("form").hidden=true; $("done").hidden=false; window.scrollTo(0,0); })
