@@ -1611,7 +1611,7 @@ async function donorLog(dn,summary,total,date,by,pid){
   const rec={...rest,name:dn.name||(pr&&(pr.org||pr.name))||"",phone:dn.phone,email:dn.email,partnerId:pid||"",partnerName:pr?(pr.org||pr.name||""):"",logged:true,date,summary,total,by,thanked:false,ts:rest.ts||Date.now()};
   try{ await put("donors",id,rec); }catch(e){ return null; } return {id,...rec};
 }
-function thankText(d){ const f=(d.name||"").trim().split(/\s+/)[0]||"friend"; return `Hi ${f},\n\nThank you for your gift to Hope for Christmas! We received ${d.summary||"your donation"}. It will help a child in our community have a gift to open this Christmas.\n\nWe are so grateful you chose to give. Merry Christmas from all of us.\n\nHope for Christmas\nHope Center · Hope City Church, Houston`; }
+function thankText(d){ const f=(d.name||"").trim().split(/\s+/)[0]||"friend"; return `Hi ${f},\n\nThank you for your gift to Hope for Christmas! We received ${d.summary||"your donation"}. It will help a child in our community have a gift to open this Christmas.\n\nWe are so grateful you chose to give. Merry Christmas from all of us.\n\nNo goods or services were provided in exchange for this gift.\n\nHope for Christmas\nHope Center · Hope City Church, Houston`; }
 function donorThank(d){
   openModal(`<h2>Thank ${esc(d.name||"the donor")}</h2><p class="small mute" style="margin-top:0">Check the message, then send it. It opens in your own email or text app.</p>
   <textarea id="dth_t" rows="9">${esc(thankText(d))}</textarea>
