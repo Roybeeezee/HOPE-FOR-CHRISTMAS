@@ -1971,7 +1971,7 @@ async function qkAIRow(btn){
   try{
     const o=await gemJSON('These photos show one product: the item itself and/or the item inside its shipping box. Identify the product. Return ONLY a JSON object like {"name": string (brand and product, short), "per": whole number of individual items in one box or case if a label or the box shows it, otherwise 0, "note": short string}. Never invent a name you cannot see.',imgs);
     if(!o||!o.name){ st.innerHTML='<div class="err">Could not read it. Type the name.</div>'; return; }
-    row.querySelector(".qk-name").value=String(o.name).slice(0,120);
+    row.querySelector(".qk-name").value=String(o.name).slice(0,120); qkDup(row);
     if(o.per>0){ row.querySelector(".qk-per").value=Math.round(o.per); const b=parseFloat(row.querySelector(".qk-boxes").value); if(b>0) row.querySelector(".qk-qty").value=Math.round(b*o.per); }
     st.innerHTML='<div class="small" style="background:#fff7e0;border-radius:8px;padding:6px">Filled in. Check it'+(o.per>0?': '+Math.round(o.per)+' per box':'')+(o.note?' ('+esc(String(o.note).slice(0,80))+')':'')+'</div>';
   }catch(e){ st.innerHTML='<div class="err">'+(e.message==="limit"?"Free reading limit used up for now. Type it.":"Could not read it right now. Type it.")+'</div>'; }
@@ -1990,7 +1990,7 @@ async function qkAI(){
     arr=arr.filter(x=>x&&x.name&&x.qty>0).slice(0,12);
     if(!arr.length){ st.innerHTML='<div class="err">Could not read this one. Type what is on the pallet.</div>'; return; }
     const box=$("#ovl #qk_rows"); const empties=[...box.querySelectorAll(".qkrow")].filter(r=>!r.querySelector(".qk-name").value&&!r.querySelector(".qk-qty").value);
-    arr.forEach((x,i)=>{ let row=empties[i]; if(!row){ box.insertAdjacentHTML("beforeend",qkRow()); row=box.lastElementChild; } row.querySelector(".qk-name").value=String(x.name).slice(0,120); row.querySelector(".qk-qty").value=Math.round(x.qty); });
+    arr.forEach((x,i)=>{ let row=empties[i]; if(!row){ box.insertAdjacentHTML("beforeend",qkRow()); row=box.lastElementChild; } row.querySelector(".qk-name").value=String(x.name).slice(0,120); row.querySelector(".qk-qty").value=Math.round(x.qty); qkDup(row); });
     st.innerHTML='<div style="background:#fff7e0;border:1px solid #e6c860;border-radius:10px;padding:10px;font-size:15px"><b>The app filled these in. CHECK every name and count before saving.</b><br>'+arr.map(x=>esc(x.name)+": "+Math.round(x.qty)+(x.note?" ("+esc(String(x.note).slice(0,100))+")":"")).join("<br>")+'</div>';
   }catch(e){
     st.innerHTML='<div class="err">'+(e.message==="limit"?"The free reading limit is used up for now. Type the counts by hand.":"Could not read the photo right now. Type the counts by hand.")+'</div>';
@@ -2018,7 +2018,7 @@ function qkSlot(id,n,l){ return `<label style="margin:0;flex:1"><span class="btn
 function qkRow(){
   const id=uid(), toys=qk.type==="toys", dl="qkdl_"+(toys?"t":"g");
   return `<div class="qkrow" data-rid="${id}" style="border:1px solid #0002;border-radius:12px;padding:10px;margin:8px 0">
-  <input class="qk-name" list="${dl}" placeholder="${toys?"Toy name":"What is it?"}" autocomplete="off" style="width:100%;box-sizing:border-box;font-size:17px;padding:10px;margin-bottom:6px">
+  <input class="qk-name" list="${dl}" placeholder="${toys?"Toy name":"What is it?"}" autocomplete="off" style="width:100%;box-sizing:border-box;font-size:17px;padding:10px;margin-bottom:6px"><div class="qk-dup"></div>
   <div style="display:flex;gap:6px;margin-bottom:6px">${qkSlot(id,1,"The item")}${qkSlot(id,2,"Item in its box")}</div>
   <div class="qk-prev" style="margin-bottom:6px"></div>
   <button class="btn alt" data-act="qkairow" style="width:100%;margin-bottom:6px;font-size:14px">🔍 Read the item photos for me</button><div class="qk-ai" style="margin-bottom:6px"></div>
@@ -2027,6 +2027,18 @@ function qkRow(){
   <div style="display:flex;gap:8px;margin-bottom:6px"><input class="qk-boxes" type="number" inputmode="numeric" min="1" placeholder="Boxes" style="flex:1;min-width:0;font-size:17px;padding:10px"><input class="qk-per" type="number" inputmode="numeric" min="1" placeholder="Items per box" style="flex:1;min-width:0;font-size:17px;padding:10px"></div>
   <div style="display:flex;gap:8px;align-items:center"><input class="qk-qty" type="number" inputmode="numeric" min="1" placeholder="Total how many" style="flex:1;min-width:0;font-size:17px;padding:10px;font-weight:700"><button class="btn alt" data-act="qkdel" style="padding:10px 12px">✕</button></div></div>`;
 }
+function nameWords(n){ return String(n||"").toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w.length>2&&!/^(the|and|for|with|pack|set|count|inch|size)$/.test(w)); }
+function qkDup(row){
+  const el=row&&row.querySelector(".qk-dup"); if(!el) return;
+  const v=row.querySelector(".qk-name").value.trim(); if(!v){ el.innerHTML=""; return; }
+  const pool=qk.type==="toys"?S.toys:S.items; if(pool.some(x=>x.name.toLowerCase()===v.toLowerCase())){ el.innerHTML=""; return; }
+  const w=nameWords(v); if(!w.length){ el.innerHTML=""; return; } let best=null, bs=0;
+  for(const x of pool){ const xw=nameWords(x.name); const sc=w.filter(a=>xw.includes(a)).length; if(sc>bs&&sc>=Math.min(2,w.length,xw.length)){ bs=sc; best=x; } }
+  if(!best){ el.innerHTML=""; return; }
+  const cur=el.querySelector("[data-n]"); if(cur&&cur.dataset.n===best.name) return;
+  el.innerHTML=`<div class="small" style="background:#fff7e0;border-radius:8px;padding:6px;margin-bottom:6px">Already in stock as <b>${esc(best.name)}</b>. Same thing? <button class="btn alt sm" data-act="qkusename" data-n="${esc(best.name)}">Use that name</button></div>`;
+}
+document.addEventListener("change",e=>{ if(e.target.classList&&e.target.classList.contains("qk-name")) qkDup(e.target.closest(".qkrow")); });
 function qkOpen(kind){
   qkPh={}; qkDocs=[]; qkPal={}; qkBig={}; qkBigR={};
   if(kind==="truck"){ qk={kind:"truck",type:"goods"}; openModal(truckStartHtml()); }
@@ -2118,6 +2130,7 @@ async function qkSave(more){
   }catch(e){ return err("Could not save. Check the connection and tap Save again."); }
   const total=rows.reduce((n,r)=>n+r.qty,0);
   lastSave={msg:num(total)+(toys?" toys":" items")+(pal?" on pallet "+qk.pallet.n:""),made};
+  const prevDonor=(!pal&&dn.id)?(S.donors||[]).find(x=>x.id===dn.id):null;
   if(pal){
     const t=qk.truck; closeModal(); render();
     if(more){ qkPalletOpen(qk.pallet.id); }
@@ -2125,7 +2138,7 @@ async function qkSave(more){
     return;
   }
   closeModal(); tab="dash"; location.hash="dash"; flash=""; render(); window.scrollTo(0,0);
-  const sm=rows.map(r=>r.qty+" "+r.name).join(", ").slice(0,140), dr=await donorLog(dn,sm,total,date,by,pid); if(dr) donorThank(dr);
+  const sm=rows.map(r=>r.qty+" "+r.name).join(", ").slice(0,140), dr=await donorLog(dn,sm,total,date,by,pid); if(dr){ if(lastSave&&lastSave.made===made){ let pv=null; if(prevDonor){ const {id:_d,...pr0}=prevDonor; pv=pr0; } made.donor={id:dr.id,prev:pv}; } donorThank(dr); }
 }
 async function qkUndo(){
   if(!lastSave) return; const m=lastSave.made;
@@ -2135,6 +2148,7 @@ async function qkUndo(){
     for(const id of m.items) await del("items",id);
     for(const id of m.toys) await del("toys",id);
     if(m.pallet) await put("pallets",m.pallet.id,m.pallet.prev);
+    if(m.donor){ if(m.donor.prev) await put("donors",m.donor.id,m.donor.prev); else await del("donors",m.donor.id); }
   }catch(e){}
   lastSave=null; flash="Undone. Nothing was saved."; render();
 }
@@ -2145,7 +2159,7 @@ document.addEventListener("change", async e=>{
   const d=e.target.closest&&e.target.closest("[data-qkdoc]");
   if(d&&d.files&&d.files.length){ for(const file of [...d.files]){ const url=await thumb(file); if(url) qkDocs.push(url); } qkDocPrev(); return; }
   const f=e.target.closest&&e.target.closest("[data-qkphoto]"); if(!f||!f.files||!f.files[0]) return;
-  const [rid,n]=f.dataset.qkphoto.split(":"), url=await thumb(f.files[0]); if(!url) return;
+  const [rid,n]=f.dataset.qkphoto.split(":"), url=await thumb(f.files[0]); if(!url){ const eb=$("#ovl #qk_err"); if(eb) eb.innerHTML='<div class="err">That photo would not load. Please take it again.</div>'; return; }
   if(rid==="pal"){ qkPal[n]=url; qkBig[n]=await bigImg(f.files[0]); qkPalPrev(); return; }
   (qkPh[rid]=qkPh[rid]||{})[n]=url; qkBigR[rid+":"+n]=await bigImg(f.files[0]); const row=f.closest(".qkrow");
   if(row) row.querySelector(".qk-prev").innerHTML=[1,2].map(k=>qkPh[rid][k]?`<img src="${qkPh[rid][k]}" alt="" style="height:56px;border-radius:8px;margin-right:6px">`:"").join("")+`<span class="small mute">${Object.keys(qkPh[rid]).length} photo${Object.keys(qkPh[rid]).length>1?"s":""}</span>`;
@@ -2167,6 +2181,7 @@ document.addEventListener("click", async e=>{
     case "truckstart": truckStart(); break;
     case "qkai": qkAI(); break;
     case "qkairow": qkAIRow(b); break;
+    case "qkusename": { const row=b.closest(".qkrow"); if(row){ row.querySelector(".qk-name").value=b.dataset.n; qkDup(row); } break; }
     case "qkpallets": qkPallets(id); break;
     case "qkpallet": qkPalletOpen(id); break;
     case "qkback": { const t=qk.truck; if(t) qkPallets(t.id); else closeModal(); break; }
