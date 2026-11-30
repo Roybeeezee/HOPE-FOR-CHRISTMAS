@@ -126,7 +126,7 @@ button.link{color:var(--red);font-weight:700}
 </head>
 <body>
 <header>
-  <div class="brand"><b>Hope For Christmas</b><span>Inventory</span></div>
+  <div class="brand"><b>Hope For Christmas</b><span>Inventory</span><button data-act="backup" title="Download a backup of all records" style="margin-left:auto;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.6);background:rgba(255,255,255,.15);color:#fff;cursor:pointer">⬇ Backup</button></div>
   <nav id="nav"></nav>
 </header>
 <main id="main"></main>
@@ -1089,7 +1089,14 @@ function rcvCard(){
 function dataCard(){
   return `<div class="card"><h2>Share with people who don't have Claude</h2>
   <p class="small mute" style="margin-top:0">Export copies every record as text. Import pastes it into the other copy of the app. Importing the same export twice just overwrites the same records.</p>
-  <div class="row"><button class="btn alt sm" data-act="dataexport">Export all data</button><button class="btn alt sm" data-act="dataimport">Import data</button></div></div>`;
+  <div class="row"><button class="btn sm" data-act="backup">Download backup file</button> <button class="btn alt sm" data-act="dataexport">Export all data</button><button class="btn alt sm" data-act="dataimport">Import data</button></div></div>`;
+}
+function dataBackup(){
+  const out={}; COLS.forEach(c=>{ out[c]=S[c]; });
+  const text=JSON.stringify(out), d=new Date(), pad=n=>String(n).padStart(2,"0");
+  const name="HFC-backup-"+d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"-"+pad(d.getHours())+pad(d.getMinutes())+".json";
+  try{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type:"application/json"})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); flash="Backup downloaded: "+name; render(); }
+  catch(e){ dataExport(); }
 }
 function dataExport(){
   const out={}; COLS.forEach(c=>{ out[c]=S[c]; });
@@ -2196,6 +2203,7 @@ document.addEventListener("click", async e=>{
     case "azphotos": azPhotos(); break;
     case "viewphoto": { const it=item(id)||toy(id); if(it&&it.photo) openModal(`<h2>${esc(it.name)}</h2><img src="${esc(it.photo)}" alt="" style="max-width:100%;border-radius:10px">${it.photoBox?`<p class="small mute" style="margin:8px 0 2px">In its box</p><img src="${esc(it.photoBox)}" alt="" style="max-width:100%;border-radius:10px">`:""}${it.photoPallet?`<p class="small mute" style="margin:8px 0 2px">The pallet</p><img src="${esc(it.photoPallet)}" alt="" style="max-width:100%;border-radius:10px">`:""}<div class="acts"><button class="btn" data-act="closem">Close</button></div>`); break; }
     case "dataexport": dataExport(); break;
+    case "backup": dataBackup(); break;
     case "dataimport": dataImportForm(); break;
     case "dataimportgo": dataImportGo(); break;
     case "retryconn": mode="connecting"; render(); init(); break;
