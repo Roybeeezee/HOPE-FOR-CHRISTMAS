@@ -1604,7 +1604,7 @@ async function donorLog(dn,summary,total,date,by,pid){
   const rec={...rest,name:dn.name||(pr&&(pr.org||pr.name))||"",phone:dn.phone,email:dn.email,partnerId:pid||"",partnerName:pr?(pr.org||pr.name||""):"",logged:true,date,summary,total,by,thanked:false,ts:rest.ts||Date.now()};
   try{ await put("donors",id,rec); }catch(e){ return null; } return {id,...rec};
 }
-function thankText(d){ const f=(d.name||"").trim().split(/\s+/)[0]||"friend"; return `Hi ${f},\n\nThank you for your gift to Hope For Christmas! We received ${d.summary||"your donation"}. It will help a child in our community have a gift to open this Christmas.\n\nWe are so grateful you chose to give. Merry Christmas from all of us.\n\nHope Center\nHope City Church, Houston`; }
+function thankText(d){ const f=(d.name||"").trim().split(/\s+/)[0]||"friend"; return `Hi ${f},\n\nThank you for your gift to Hope for Christmas! We received ${d.summary||"your donation"}. It will help a child in our community have a gift to open this Christmas.\n\nWe are so grateful you chose to give. Merry Christmas from all of us.\n\nHope for Christmas\nHope Center · Hope City Church, Houston`; }
 function donorThank(d){
   openModal(`<h2>Thank ${esc(d.name||"the donor")}</h2><p class="small mute" style="margin-top:0">Check the message, then send it. It opens in your own email or text app.</p>
   <textarea id="dth_t" rows="9">${esc(thankText(d))}</textarea>
@@ -2177,7 +2177,7 @@ document.addEventListener("click", async e=>{
     case "donorpick": { const d=(S.donors||[]).find(x=>x.id===b.dataset.id); if(d){ const p=b.dataset.p; dsel[p]=d.id; $("#"+p+"_dn").value=d.name||""; $("#"+p+"_dp").value=d.phone||""; $("#"+p+"_de").value=d.email||""; } break; }
     case "donorqr": openModal(`<h2>Donor sign-in</h2><p class="small mute" style="margin-top:0">Show this to the donor. They scan it with their phone camera, type their name, phone and email, and tap Send. Their name then shows up here to pick.</p><div style="text-align:center"><img src="donate/qr.png" alt="QR code" style="width:260px;max-width:100%;image-rendering:pixelated"></div><p class="small mute" style="text-align:center;word-break:break-all">${esc(location.href.replace(/[#?].*$/,"").replace(/[^/]*$/,"")+"donate/")}</p><div class="acts"><button class="btn" data-act="closem">Close</button></div>`); break;
     case "dthopen": { const d=(S.donors||[]).find(x=>x.id===b.dataset.id); if(d) donorThank(d); break; }
-    case "dthmail": { const d=(S.donors||[]).find(x=>x.id===b.dataset.id); if(d){ location.href="mailto:"+encodeURIComponent(d.email)+"?subject="+encodeURIComponent("Thank you from Hope Center")+"&body="+encodeURIComponent(mv("dth_t")); } break; }
+    case "dthmail": { const d=(S.donors||[]).find(x=>x.id===b.dataset.id); if(d){ location.href="mailto:"+encodeURIComponent(d.email)+"?subject="+encodeURIComponent("Thank you from Hope for Christmas")+"&body="+encodeURIComponent(mv("dth_t")); } break; }
     case "dthtext": { const d=(S.donors||[]).find(x=>x.id===b.dataset.id); if(d){ location.href="sms:"+d.phone.replace(/[^0-9+]/g,"")+"?&body="+encodeURIComponent(mv("dth_t")); } break; }
     case "dthcopy": { const t=$("#dth_t"); t.select(); try{ await navigator.clipboard.writeText(t.value); b.textContent="Copied"; }catch(_){ b.textContent="Press Ctrl/Cmd+C"; } break; }
     case "dthdone": { const d=(S.donors||[]).find(x=>x.id===b.dataset.id); if(d){ const {id:_i,...r}=d; put("donors",d.id,{...r,thanked:true,thankedAt:today()}).catch(()=>{}); } closeModal(); flash="Marked as thanked."; render(); break; }
