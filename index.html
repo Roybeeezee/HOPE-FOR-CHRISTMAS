@@ -1956,12 +1956,29 @@ async function bigImg(blob){
     c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
     return c.toDataURL("image/jpeg",0.8).split(",")[1]; }catch(e){ return ""; } finally{ URL.revokeObjectURL(url); }
 }
+async function gemFetch(prompt,imgs){
+  const key=gemKey(), body=JSON.stringify({contents:[{role:"user",parts:[{text:prompt},...imgs.map(d=>({inline_data:{mime_type:"image/jpeg",data:d}}))]}],generationConfig:{responseMimeType:"application/json",temperature:0.2}});
+  const eps={ v:["https://aiplatform.googleapis.com/v1/publishers/google/models/"+GEM_MODEL+":generateContent?key="+encodeURIComponent(key),{"Content-Type":"application/json"}], g:["https://generativelanguage.googleapis.com/v1beta/models/"+GEM_MODEL+":generateContent",{"Content-Type":"application/json","x-goog-api-key":key}] };
+  let order=["v","g"]; try{ if(localStorage.getItem("hfc_ge")==="g") order=["g","v"]; }catch(e){}
+  let last=null;
+  for(const k of order){
+    try{ const r=await fetch(eps[k][0],{method:"POST",headers:eps[k][1],body}); if(r.status===429) throw new Error("limit"); if(r.ok){ try{localStorage.setItem("hfc_ge",k)}catch(e){} return r; } last=r; }
+    catch(e){ if(e.message==="limit") throw e; }
+  }
+  throw new Error(last?("http"+last.status):"net");
+}
 async function gemJSON(prompt,imgs){
-  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEM_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":gemKey()},body:JSON.stringify({contents:[{parts:[{text:prompt},...imgs.map(d=>({inline_data:{mime_type:"image/jpeg",data:d}}))]}],generationConfig:{responseMimeType:"application/json",temperature:0.2}})});
+  const r=await gemFetch(prompt,imgs);
   if(r.status===429) throw new Error("limit");
   if(!r.ok) throw new Error("http"+r.status);
   const j=await r.json(); const txt=(j.candidates&&j.candidates[0]&&j.candidates[0].content.parts.map(p=>p.text||"").join(""))||"{}";
   return JSON.parse(txt.replace(/```json|```/g,"").trim());
+}
+var qkCode={};
+async function scanCode(file){
+  if(!("BarcodeDetector" in window)) return "";
+  const det=new BarcodeDetector(), bm=await createImageBitmap(file); const r=await det.detect(bm); try{bm.close()}catch(e){}
+  return r&&r[0]&&r[0].rawValue?String(r[0].rawValue).slice(0,200):"";
 }
 async function qkAIRow(btn){
   const row=btn.closest(".qkrow"), rid=row.dataset.rid, st=row.querySelector(".qk-ai");
@@ -1969,12 +1986,13 @@ async function qkAIRow(btn){
   if(!imgs.length){ st.innerHTML='<div class="err">Take photo 1 or 2 first.</div>'; return; }
   st.innerHTML='<div class="small mute">Reading…</div>';
   try{
-    const o=await gemJSON('These photos show one product: the item itself and/or the item inside its shipping box. Identify the product. Return ONLY a JSON object like {"name": string (brand and product, short), "per": whole number of individual items in one box or case if a label or the box shows it, otherwise 0, "note": short string}. Never invent a name you cannot see.',imgs);
+    const o=await gemJSON('These photos show one product: the item itself and/or the item inside its shipping box. Identify the product. Also read any barcode number (UPC/EAN digits) or QR text you can see. Return ONLY a JSON object like {"name": string (brand and product, short), "per": whole number of individual items in one box or case if a label or the box shows it, otherwise 0, "code": string of barcode digits or QR text if visible else "", "note": short string}. Never invent a name or number you cannot see.'+(qkCode[rid]?" A scanner already read this code from the photo: "+qkCode[rid]:""),imgs);
+    if(o&&o.code&&!qkCode[rid]) qkCode[rid]=String(o.code).slice(0,200);
     if(!o||!o.name){ st.innerHTML='<div class="err">Could not read it. Type the name.</div>'; return; }
     row.querySelector(".qk-name").value=String(o.name).slice(0,120); qkDup(row);
     if(o.per>0){ row.querySelector(".qk-per").value=Math.round(o.per); const b=parseFloat(row.querySelector(".qk-boxes").value); if(b>0) row.querySelector(".qk-qty").value=Math.round(b*o.per); }
-    st.innerHTML='<div class="small" style="background:#fff7e0;border-radius:8px;padding:6px">Filled in. Check it'+(o.per>0?': '+Math.round(o.per)+' per box':'')+(o.note?' ('+esc(String(o.note).slice(0,80))+')':'')+'</div>';
-  }catch(e){ st.innerHTML='<div class="err">'+(e.message==="limit"?"Free reading limit used up for now. Type it.":"Could not read it right now. Type it.")+'</div>'; }
+    st.innerHTML='<div class="small" style="background:#fff7e0;border-radius:8px;padding:6px">Filled in. Check it'+(o.per>0?': '+Math.round(o.per)+' per box':'')+(o.note?' ('+esc(String(o.note).slice(0,80))+')':'')+(qkCode[rid]?' · code '+esc(qkCode[rid]):'')+'</div>';
+  }catch(e){ st.innerHTML='<div class="err">'+(e.message==="limit"?"Free reading limit used up for now. Type it.":"Could not read it right now. Type it. ("+(e.message||"error")+")")+'</div>'; }
 }
 async function qkAI(){
   const st=$("#ovl #qk_ai"), imgs=Object.values(qkBig).filter(Boolean);
@@ -1982,7 +2000,7 @@ async function qkAI(){
   st.innerHTML='<div class="small mute">Reading the photos… this takes about 10 seconds.</div>';
   const prompt='These photos show one pallet of donated goods in a warehouse: the pallet itself and possibly a label or box. List every distinct product you can identify and how many individual units are on the pallet. Use any label (case pack, quantity per carton, carton count) and count the visible cartons or layers to work out totals. Return ONLY a JSON array of objects like {"name": string, "qty": whole number, "note": short string saying how you got the count or that it is an estimate}. Never invent a product you cannot see. If you cannot tell, return an empty array.';
   try{
-    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEM_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":gemKey()},body:JSON.stringify({contents:[{parts:[{text:prompt},...imgs.map(d=>({inline_data:{mime_type:"image/jpeg",data:d}}))]}],generationConfig:{responseMimeType:"application/json",temperature:0.2}})});
+    const r=await gemFetch(prompt,imgs);
     if(r.status===429) throw new Error("limit");
     if(!r.ok) throw new Error("http"+r.status);
     const j=await r.json(); let txt=(j.candidates&&j.candidates[0]&&j.candidates[0].content.parts.map(p=>p.text||"").join(""))||"[]";
@@ -1993,7 +2011,7 @@ async function qkAI(){
     arr.forEach((x,i)=>{ let row=empties[i]; if(!row){ box.insertAdjacentHTML("beforeend",qkRow()); row=box.lastElementChild; } row.querySelector(".qk-name").value=String(x.name).slice(0,120); row.querySelector(".qk-qty").value=Math.round(x.qty); qkDup(row); });
     st.innerHTML='<div style="background:#fff7e0;border:1px solid #e6c860;border-radius:10px;padding:10px;font-size:15px"><b>The app filled these in. CHECK every name and count before saving.</b><br>'+arr.map(x=>esc(x.name)+": "+Math.round(x.qty)+(x.note?" ("+esc(String(x.note).slice(0,100))+")":"")).join("<br>")+'</div>';
   }catch(e){
-    st.innerHTML='<div class="err">'+(e.message==="limit"?"The free reading limit is used up for now. Type the counts by hand.":"Could not read the photo right now. Type the counts by hand.")+'</div>';
+    st.innerHTML='<div class="err">'+(e.message==="limit"?"The free reading limit is used up for now. Type the counts by hand.":"Could not read the photo right now. Type the counts by hand. ("+(e.message||"error")+")")+'</div>';
   }
 }
 function bigButtons(){
@@ -2019,11 +2037,11 @@ function qkRow(){
   const id=uid(), toys=qk.type==="toys", dl="qkdl_"+(toys?"t":"g");
   return `<div class="qkrow" data-rid="${id}" style="border:1px solid #0002;border-radius:12px;padding:10px;margin:8px 0">
   <input class="qk-name" list="${dl}" placeholder="${toys?"Toy name":"What is it?"}" autocomplete="off" style="width:100%;box-sizing:border-box;font-size:17px;padding:10px;margin-bottom:6px"><div class="qk-dup"></div>
-  <div style="display:flex;gap:6px;margin-bottom:6px">${qkSlot(id,1,"The item")}${qkSlot(id,2,"Item in its box")}</div>
+  <label style="display:block;margin:0 0 6px"><span class="btn" style="display:block;text-align:center;padding:16px;font-size:18px;cursor:pointer;color:#fff">📷 Take a photo</span><input type="file" accept="image/*" capture="environment" data-qkphoto="${id}:auto" style="display:none"></label>
   <div class="qk-prev" style="margin-bottom:6px"></div>
-  <button class="btn alt" data-act="qkairow" style="width:100%;margin-bottom:6px;font-size:14px">🔍 Read the item photos for me</button><div class="qk-ai" style="margin-bottom:6px"></div>
+  <button class="btn alt" data-act="qkairow" style="display:none">read</button><div class="qk-ai" style="margin-bottom:6px"></div>
   ${toys?`<select class="qk-age" style="width:100%;font-size:17px;padding:10px;margin-bottom:6px">${AGES.map(a=>`<option>${a}</option>`).join("")}</select>`:""}
-  <div class="small mute" style="margin-bottom:4px">All one product? Fill boxes and items per box and the total fills itself.</div>
+  <div class="small mute" style="margin-bottom:4px">Boxes times items per box fills the total.</div>
   <div style="display:flex;gap:8px;margin-bottom:6px"><input class="qk-boxes" type="number" inputmode="numeric" min="1" placeholder="Boxes" style="flex:1;min-width:0;font-size:17px;padding:10px"><input class="qk-per" type="number" inputmode="numeric" min="1" placeholder="Items per box" style="flex:1;min-width:0;font-size:17px;padding:10px"></div>
   <div style="display:flex;gap:8px;align-items:center"><input class="qk-qty" type="number" inputmode="numeric" min="1" placeholder="Total how many" style="flex:1;min-width:0;font-size:17px;padding:10px;font-weight:700"><button class="btn alt" data-act="qkdel" style="padding:10px 12px">✕</button></div></div>`;
 }
@@ -2113,7 +2131,7 @@ async function qkSave(more){
   const made={items:[],tx:[],toys:[],toyTx:[],pallet:null};
   try{
     for(const r of rows){
-      const ph=qkPh[r.rid]||{}, photo=ph[1]||"", extra={...(ph[2]?{photoBox:ph[2]}:{}),...(pal&&qkPal.P?{photoPallet:qkPal.P}:{})};
+      const ph=qkPh[r.rid]||{}, photo=ph[1]||"", extra={...(qkCode[r.rid]?{barcode:qkCode[r.rid]}:{}),...(ph[2]?{photoBox:ph[2]}:{}),...(pal&&qkPal.P?{photoPallet:qkPal.P}:{})};
       if(!toys){
         let it=S.items.find(i=>i.name.toLowerCase()===r.name.toLowerCase());
         if(!it){ const id=uid(); await put("items",id,{name:r.name.slice(0,120),unit:"ea",perBox:r.per||0,perPallet:0,...(photo?{photo}:{}),...extra}); made.items.push(id); it={id}; }
@@ -2159,10 +2177,13 @@ document.addEventListener("change", async e=>{
   const d=e.target.closest&&e.target.closest("[data-qkdoc]");
   if(d&&d.files&&d.files.length){ for(const file of [...d.files]){ const url=await thumb(file); if(url) qkDocs.push(url); } qkDocPrev(); return; }
   const f=e.target.closest&&e.target.closest("[data-qkphoto]"); if(!f||!f.files||!f.files[0]) return;
-  const [rid,n]=f.dataset.qkphoto.split(":"), url=await thumb(f.files[0]); if(!url){ const eb=$("#ovl #qk_err"); if(eb) eb.innerHTML='<div class="err">That photo would not load. Please take it again.</div>'; return; }
-  if(rid==="pal"){ qkPal[n]=url; qkBig[n]=await bigImg(f.files[0]); qkPalPrev(); return; }
-  (qkPh[rid]=qkPh[rid]||{})[n]=url; qkBigR[rid+":"+n]=await bigImg(f.files[0]); const row=f.closest(".qkrow");
+  let [rid,n]=f.dataset.qkphoto.split(":"); if(n==="auto") n=(qkPh[rid]&&qkPh[rid][1])?"2":"1"; const pf=f.files[0]; try{ f.__keep=pf; }catch(e){} const url=await thumb(pf); if(!url){ const eb=$("#ovl #qk_err"); if(eb) eb.innerHTML='<div class="err">That photo would not load. Please take it again.</div>'; return; }
+  if(rid==="pal"){ qkPal[n]=url; qkBig[n]=await bigImg(pf); qkPalPrev(); try{f.value=""}catch(e){} return; }
+  (qkPh[rid]=qkPh[rid]||{})[n]=url; qkBigR[rid+":"+n]=await bigImg(pf); const row=f.closest(".qkrow");
+  try{ const cd=await scanCode(pf); if(cd){ qkCode[rid]=cd; } }catch(e){}
   if(row) row.querySelector(".qk-prev").innerHTML=[1,2].map(k=>qkPh[rid][k]?`<img src="${qkPh[rid][k]}" alt="" style="height:56px;border-radius:8px;margin-right:6px">`:"").join("")+`<span class="small mute">${Object.keys(qkPh[rid]).length} photo${Object.keys(qkPh[rid]).length>1?"s":""}</span>`;
+  try{f.value=""}catch(e){}
+  if(row&&!row.querySelector(".qk-name").value.trim()){ const rb=row.querySelector('[data-act="qkairow"]'); if(rb) qkAIRow(rb); }
 });
 document.addEventListener("input", e=>{
   const c=e.target.closest&&e.target.closest(".qkrow"); if(!c||!(e.target.classList.contains("qk-boxes")||e.target.classList.contains("qk-per"))) return;
