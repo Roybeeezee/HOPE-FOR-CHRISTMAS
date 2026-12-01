@@ -84,6 +84,9 @@ button.btn:hover{transform:translateY(-2px);box-shadow:0 6px 0 var(--green2)}
 button.btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--green2)}
 button.btn.alt{background:#fff;color:var(--green2);border:2px solid var(--green);box-shadow:0 3px 0 #bfe6d4}
 button.btn.sm{padding:6px 12px}
+span.btn{display:block;border-radius:999px;border:0;background:var(--green);color:#fff;box-shadow:0 4px 0 var(--green2);font-weight:800;padding:10px 18px;user-select:none;-webkit-user-select:none}
+span.btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--green2)}
+span.btn.alt{background:#fff;color:var(--green2);border:2px solid var(--green);box-shadow:0 3px 0 #bfe6d4}
 button.link{color:var(--red);font-weight:700}
 .stamp{border-radius:999px;border:0;padding:2px 10px;font-weight:800}
 .stamp.in{background:var(--green);color:#fff}.stamp.out{background:var(--red);color:#fff}
@@ -149,7 +152,7 @@ let tab = (location.hash||"").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab = "dash";
 let db = null, mode = "connecting", loaded = {}, toySub = "summary", moreOpen = false;
 let hist = {q:"",dir:"",item:"",target:"",from:"",to:""};
-let toyHist = {q:"",dir:""};
+let toyHist = {q:"",dir:""}, srt = {stock:"name",toys:"age",q:"",rv:""};
 let pendingSelect = null, renderDeferred = false, fbMode = false;
 let logSub = "entry", flash = "";
 let imp = {mode:"gifts",rows:[],busy:false,msg:"",text:"",by:"",date:""};
@@ -748,22 +751,46 @@ async function saveContact(id){
   closeModal();
 }
 
+/* How each item was received (read from the note on each "in" entry) */
+function recvOf(note, partnerNames){
+  const n=String(note||"");
+  if(/^Stock count set/i.test(n)) return "";
+  if(/World Vision/i.test(n)) return /Amazon/i.test(n)?"Amazon pallets (World Vision)":"World Vision shipment";
+  if(/^Truck /i.test(n)) return "Truck delivery";
+  if(/^Hand donation/i.test(n)){ const m=n.match(/^Hand donation from (.+)$/i); if(m && partnerNames && partnerNames.has(m[1].trim().toLowerCase())) return "Poster collector"; return "Hand donation"; }
+  if(/^Shipment/i.test(n)) return "Shipment";
+  if(/^Imported/i.test(n)) return "Photo or sheet import";
+  return "Logged by hand";
+}
+function recvMap(){
+  const pn=new Set(); (S.partners||[]).forEach(x=>{ if(x.name) pn.add(String(x.name).trim().toLowerCase()); if(x.org) pn.add(String(x.org).trim().toLowerCase()); });
+  const m={};
+  for(const t of S.tx){ if(t.dir!=="in") continue; const l=recvOf(t.note,pn); if(!l) continue; const o=m[t.itemId]||(m[t.itemId]={}); o[l]=(o[l]||0)+(t.qty||0); }
+  return m;
+}
 /* Stock */
 function vStock(){
-  const c = calc();
+  const c = calc(), RM = recvMap();
   const rows = S.items.slice().sort(byName).map(it=>{
     const g = c.gen[it.id]||0;
     const ds = S.targets.map(t=>[t,bal(c,t.id,it.id)]).filter(x=>x[1]!==0);
     const total = g + ds.reduce((a,x)=>a+x[1],0);
-    return {it,g,ds,total};
+    const rv=RM[it.id]||{}; const rl=Object.keys(rv).sort((a,b)=>rv[b]-rv[a]);
+    return {it,g,ds,total,rv,rl,prim:rl[0]||"~ Not logged"};
   });
+  const rvAll=[...new Set(rows.flatMap(r=>r.rl))].sort(); if(srt.rv && !rvAll.includes(srt.rv)) srt.rv="";
+  const sq=srt.q.trim().toLowerCase(); if(srt.rv){ for(let i=rows.length-1;i>=0;i--){ if(!rows[i].rl.includes(srt.rv)) rows.splice(i,1); } } const allRows=rows.length; if(sq){ for(let i=rows.length-1;i>=0;i--){ if(!rows[i].it.name.toLowerCase().includes(sq)) rows.splice(i,1); } }
+  const sk=srt.stock; if(sk==="high") rows.sort((a,b)=>b.total-a.total||byName(a.it,b.it)); else if(sk==="low") rows.sort((a,b)=>a.total-b.total||byName(a.it,b.it)); else if(sk==="unas") rows.sort((a,b)=>b.g-a.g||byName(a.it,b.it)); else if(sk==="za") rows.sort((a,b)=>byName(b.it,a.it)); else if(sk==="recv") rows.sort((a,b)=>(a.rl.length?0:1)-(b.rl.length?0:1)||a.prim.localeCompare(b.prim)||byName(a.it,b.it));
+  const sortSel=`<label style="margin:0">Sort by<select data-srt="stock"><option value="name"${sk==="name"?" selected":""}>Name A–Z</option><option value="za"${sk==="za"?" selected":""}>Name Z–A</option><option value="high"${sk==="high"?" selected":""}>On hand, most first</option><option value="low"${sk==="low"?" selected":""}>On hand, least first</option><option value="unas"${sk==="unas"?" selected":""}>Unassigned, most first</option><option value="recv"${sk==="recv"?" selected":""}>How received</option></select></label>`;
+  const rvSel=`<label style="margin:0">Received by<select data-srt="rv"><option value="">All</option>${rvAll.map(x=>`<option value="${esc(x)}"${srt.rv===x?" selected":""}>${esc(x)}</option>`).join("")}</select></label>`;
   const nShort = shopRows().length, nTx = S.tx.length;
   const tiles = `<div class="tiles"><div class="tile dark"><b>${num(rows.length)}</b><span>Items tracked</span></div><div class="tile"><b>${num(rows.filter(r=>r.total>0).length)}</b><span>Items in stock</span></div><div class="tile"><b>${num(S.targets.length)}</b><span>Partners &amp; events</span></div><div class="tile"><b>${num(nShort)}</b><span>Items still short</span></div><div class="tile"><b>${num(nTx)}</b><span>Entries logged</span></div></div>`;
   return tiles+`<div class="card"><div class="bar"><h2 style="margin:0">Current stock</h2><button class="btn alt sm" data-act="csv-stock">Export CSV</button></div>
-  ${rows.length? `<div class="tbl"><table><tr><th>Item</th><th class="n">On hand</th><th class="n">Unassigned</th><th>Set aside for</th></tr>
-  ${rows.map(r=>`<tr><td>${itemImg(r.it)}<b>${esc(r.it.name)}</b></td><td class="n">${fmtQty(r.it,r.total)}</td><td class="n">${fmtQty(r.it,r.g)}</td>
+  <div class="row"><label style="flex:2 1 180px">Find an item<input data-srtq="1" value="${esc(srt.q)}" placeholder="Type part of a name" autocomplete="off"></label><div style="flex:1 1 150px">${sortSel}</div><div style="flex:1 1 150px">${rvSel}</div></div>
+  ${rows.length? `<div class="tbl"><table><tr><th>Item</th><th class="n">On hand</th><th class="n">Unassigned</th><th>How received</th><th>Set aside for</th></tr>
+  ${rows.map(r=>`<tr><td>${itemImg(r.it)}<b>${esc(r.it.name)}</b></td><td class="n">${fmtQty(r.it,r.total)}</td><td class="n">${fmtQty(r.it,r.g)}</td><td><div class="tags">${r.rl.map(l=>`<span class="tag">${esc(l)}${r.rl.length>1?": "+num(r.rv[l]):""}</span>`).join("")||'<span class="mute small">Not logged</span>'}</div></td>
   <td><div class="tags">${r.ds.map(([t,q])=>`<span class="tag">${esc(t.name)}: ${num(q)}</span>`).join("")||'<span class="mute small">Nothing designated</span>'}</div></td></tr>`).join("")}
-  </table></div>` : emptyMsg("No items yet. Add one on the Items tab or from the Log tab, then log what comes in.")}</div>`;
+  </table></div>` : emptyMsg(sq&&allRows?"No items match. Clear the search box to see everything.":"No items yet. Add one on the Items tab or from the Log tab, then log what comes in.")}</div>`;
 }
 
 /* Log form (shared with edit modal) */
@@ -1481,8 +1508,10 @@ function vToys(){
   } else if(toySub==="log"){
     body = `<div class="card"><h2>Log toys in or out</h2>${toyTxFields("g_")}<div id="g_err"></div><button class="btn" data-act="savetoytx">Save entry</button></div>`;
   } else if(toySub==="list"){
-    const list = S.toys.slice().sort((a,b)=>AGES.indexOf(a.age)-AGES.indexOf(b.age)||a.name.localeCompare(b.name));
-    body = `<div class="card"><div class="bar"><h2 style="margin:0">Toy list</h2><div><button class="btn alt sm" data-act="csv-toys">Export CSV</button> <button class="btn sm" data-act="newtoy">+ Add toy</button></div></div>
+    const tk=srt.toys, oh=t=>{const r=st[t.id]||{in:0,out:0};return r.in-r.out;};
+    const list = S.toys.slice().sort(tk==="name"?(a,b)=>a.name.localeCompare(b.name):tk==="za"?(a,b)=>b.name.localeCompare(a.name):tk==="high"?(a,b)=>oh(b)-oh(a)||a.name.localeCompare(b.name):tk==="low"?(a,b)=>oh(a)-oh(b)||a.name.localeCompare(b.name):(a,b)=>AGES.indexOf(a.age)-AGES.indexOf(b.age)||a.name.localeCompare(b.name));
+    const toySel=`<label style="margin:0">Sort by<select data-srt="toys"><option value="age"${tk==="age"?" selected":""}>Age group</option><option value="name"${tk==="name"?" selected":""}>Name A–Z</option><option value="za"${tk==="za"?" selected":""}>Name Z–A</option><option value="high"${tk==="high"?" selected":""}>On hand, most first</option><option value="low"${tk==="low"?" selected":""}>On hand, least first</option></select></label>`;
+    body = `<div class="card"><div class="bar"><h2 style="margin:0">Toy list</h2><div>${toySel} <button class="btn alt sm" data-act="csv-toys">Export CSV</button> <button class="btn sm" data-act="newtoy">+ Add toy</button></div></div>
     ${list.length? `<div class="tbl"><table><tr><th>Toy</th><th>Age</th><th>For</th><th class="n">In</th><th class="n">Out</th><th class="n">On hand</th><th></th></tr>
     ${list.map(t=>{const r=st[t.id]||{in:0,out:0};return `<tr><td>${itemImg(t)}<b>${esc(t.name)}</b></td><td>${esc(t.age)}</td><td>${esc(t.gender)}</td><td class="n">${num(r.in)}</td><td class="n">${num(r.out)}</td><td class="n">${num(r.in-r.out)}</td>
     <td style="white-space:nowrap"><button class="link" data-act="edittoy" data-id="${esc(t.id)}">Edit</button>${S.toyTx.some(x=>x.toyId===t.id)?"":`<button class="link" data-act="deltoy" data-id="${esc(t.id)}">Delete</button>`}</td></tr>`}).join("")}</table></div>` : emptyMsg("No toys yet. Add a toy, then log how many came in.")}</div>`;
@@ -1559,7 +1588,7 @@ function partnersHtml(){
   <p class="small mute" style="margin-top:0">People who scanned the poster QR code and took a poster to a location. They are not part of the registry counts. A collector shows Signed up until their first drop-off is logged, then Dropped off.</p>
   <div class="row" style="text-align:center"><div><b style="font-size:26px">${signed}</b><div class="small mute">signed up</div></div><div><b style="font-size:26px">${active}</b><div class="small mute">dropped off</div></div><div><b style="font-size:26px">${num(total)}</b><div class="small mute">toys brought</div></div></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["all","All ("+P.length+")"],["signed","Signed up ("+signed+")"],["dropped","Dropped off ("+active+")"]].map(([k,t])=>`<button class="btn ${partF===k?"":"alt"}" data-act="partf" data-f="${k}" style="padding:8px 12px">${t}</button>`).join("")}</div>
-  <button class="btn" data-act="partimp" style="width:100%;margin-top:8px">Upload the poster sign-up sheet</button></div>
+  <button class="btn alt sm" data-act="partimp" style="margin-top:8px">Add more from a sheet (optional)</button></div>
   ${P.length?`<div class="card"><label>Search<input data-partq value="${esc(partQ)}" placeholder="name, business, email, phone…"></label>
   ${shown.map(x=>`<div style="border-top:1px solid #0001;padding:10px 0"><div class="bar"><div><b>${esc(x.org||x.name||"Unnamed")}</b>${x.org&&x.name?` <span class="small mute">${esc(x.name)}</span>`:""}<div class="small mute">${[x.city,x.phone,x.email].filter(Boolean).map(esc).join(" · ")}</div><div class="small mute">${[x.campus,x.hosting?"Hosting a toy drive: "+x.hosting:"",x.interest&&/^yes/i.test(x.interest)?"Wants to do more with Hope Center":""].filter(Boolean).map(esc).join(" · ")}</div></div><div style="text-align:right"><span class="small" style="display:inline-block;border-radius:10px;padding:2px 8px;background:${x.dropped?"#dff1d6":"#fff2cc"}">${x.dropped?"Dropped off":"Signed up"}</span><div><b style="font-size:22px">${x.c}</b></div><div class="small mute">toys${x.last?" · last "+esc(x.last):""}</div></div></div>
   <div style="margin-top:6px"><button class="btn alt" data-act="partdrop" data-id="${esc(x.id)}" style="padding:8px 14px">Log a drop-off</button> <button class="link" data-act="partdel" data-id="${esc(x.id)}">Remove</button></div></div>`).join("")||'<p class="small mute">No match.</p>'}
@@ -1953,7 +1982,7 @@ async function importAdd(){
 
 /* ---------- CSV builders ---------- */
 function csvFor(kind){
-  if(kind==="stock"){ const c=calc(); return ["hope-city-stock.csv",[["Item","Unit","On hand","Unassigned","Set aside for"],...S.items.slice().sort(byName).map(it=>{const g=c.gen[it.id]||0;const ds=S.targets.map(t=>[t,bal(c,t.id,it.id)]).filter(x=>x[1]!==0);return [it.name,it.unit,g+ds.reduce((a,x)=>a+x[1],0),g,ds.map(([t,q])=>t.name+": "+q).join("; ")]})]]; }
+  if(kind==="stock"){ const c=calc(); return ["hope-city-stock.csv",[["Item","Unit","On hand","Unassigned","How received","Set aside for"],...S.items.slice().sort(byName).map(it=>{const g=c.gen[it.id]||0;const rv=recvMap()[it.id]||{};const ds=S.targets.map(t=>[t,bal(c,t.id,it.id)]).filter(x=>x[1]!==0);return [it.name,it.unit,g+ds.reduce((a,x)=>a+x[1],0),g,Object.keys(rv).join("; "),ds.map(([t,q])=>t.name+": "+q).join("; ")]})]]; }
   if(kind==="hist") return ["hope-city-history.csv",[["Date","Direction","Item","Quantity","Unit","Entered as","For","Logged by","Note"],...filteredTx().map(t=>[t.date,t.dir.toUpperCase(),itemName(t.itemId),t.qty,item(t.itemId)?.unit||"",t.entryQty+" "+t.entryUnit,targetName(t.targetId),t.by,t.note])]];
   if(kind==="contacts") return ["hope-city-contacts.csv",[["Name","Type","Organization","Role","Phone","Email","Note"],...S.contacts.slice().sort(byName).map(c=>[c.name,c.type,c.org,c.role,c.phone,c.email,c.note])]];
   if(kind==="targets"){ const c=calc(); const r=[["Partner/Event","Type","Item","Needed","Received","Delivered","Set aside now","Short"]]; S.targets.slice().sort(byName).forEach(t=>targetSummary(t,c).forEach(x=>r.push([t.name,t.type,itemName(x.iid),x.need,x.rec,x.dlv,x.hand,x.short]))); return ["hope-city-partners-events.csv",r]; }
@@ -2088,7 +2117,7 @@ function truckStartHtml(){
   <div style="background:#fff7e0;border:1px solid #e6c860;border-radius:10px;padding:10px;margin-bottom:10px;font-size:15px"><b>Before you unload:</b><br>1. Photograph ALL the truck paperwork.<br>2. Count the pallets.<br>After unloading, you will look at each pallet and say what it is.</div>
   <label style="margin:0 0 8px"><span class="btn" style="display:block;text-align:center;padding:14px;cursor:pointer;color:#fff;font-size:18px">📄 Photo of truck paperwork</span><input type="file" accept="image/*" capture="environment" multiple data-qkdoc="1" style="display:none"></label><div id="qk_docprev" class="small mute" style="margin-bottom:10px">No paperwork photos yet (required)</div>
   <label>How many pallets came off the truck?<input id="qk_pallets" type="number" inputmode="numeric" min="1" placeholder="Count them" style="font-size:22px;padding:12px;border:2px solid #b3202a"></label>
-  <label>Your name<input id="qk_by" value="${esc(myName())}" list="qk_people" autocomplete="off" style="font-size:17px;padding:10px"></label><datalist id="qk_people">${peopleList().map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+  <label>Your name<input id="qk_by" value="${esc(myName())}" placeholder="Type or pick your name" list="qk_people" autocomplete="off" style="font-size:17px;padding:10px"></label><datalist id="qk_people">${peopleList().map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
   <label>Who sent it? (optional)<input id="qk_from" autocomplete="off" style="font-size:17px;padding:10px"></label>
   <div id="qk_err"></div><div class="acts" style="margin-top:12px"><button class="btn alt" data-act="closem">Cancel</button><button class="btn" data-act="truckstart" style="flex:1;font-size:19px;padding:14px">Start: create the pallet list</button></div>`;
 }
@@ -2127,7 +2156,7 @@ function qkHtml(){
   <button class="btn" data-act="qkai" style="width:100%;margin-bottom:6px;background:#1f5fbf;color:#fff">🔍 Read the photos for me</button><div id="qk_ai" style="margin-bottom:8px"></div>`
   :`<p class="small mute" style="margin-top:0">Add what the person brought in. Tap the photo buttons to show each item.</p>`}
   <div class="sub" style="margin-bottom:8px"><button data-act="qktype" data-v="goods" class="${!toys?"on":""}">📦 Goods</button><button data-act="qktype" data-v="toys" class="${toys?"on":""}">🎁 Toys</button></div>
-  ${pal?"":`<label>Your name<input id="qk_by" value="${esc(myName())}" list="qk_people" autocomplete="off" style="font-size:17px;padding:10px"></label><datalist id="qk_people">${peopleList().map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`}
+  ${pal?"":`<label>Your name<input id="qk_by" value="${esc(myName())}" placeholder="Type or pick your name" list="qk_people" autocomplete="off" style="font-size:17px;padding:10px"></label><datalist id="qk_people">${peopleList().map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`}
   ${pal?"":donorBlock("qkd")+partnerSelect("qkd")}
   ${dlG}<div id="qk_rows">${qkRow()}</div>
   <button class="btn alt" data-act="qkadd" style="width:100%;margin-top:4px">+ Add another line</button>
@@ -2206,6 +2235,7 @@ document.addEventListener("change", async e=>{
   try{f.value=""}catch(e){}
   if(row&&!row.querySelector(".qk-name").value.trim()){ const rb=row.querySelector('[data-act="qkairow"]'); if(rb) qkAIRow(rb); }
 });
+document.addEventListener("input", e=>{ const el=e.target; if(el&&el.dataset&&el.dataset.srtq){ srt.q=el.value; renderDeferredSearch("[data-srtq]",el.selectionStart); } });
 document.addEventListener("input", e=>{
   const c=e.target.closest&&e.target.closest(".qkrow"); if(!c||!(e.target.classList.contains("qk-boxes")||e.target.classList.contains("qk-per"))) return;
   const b=parseFloat(c.querySelector(".qk-boxes").value), p=parseFloat(c.querySelector(".qk-per").value);
@@ -2349,6 +2379,7 @@ document.addEventListener("click", async e=>{
 document.addEventListener("change", e=>{
   const el = e.target;
   if(el.dataset.bind){ hist[el.dataset.bind]=el.value; renderDeferred=false; if(document.activeElement) document.activeElement.blur(); render(); return; }
+  if(el.dataset.srt){ srt[el.dataset.srt]=el.value; el.blur(); render(); return; }
   if(el.dataset.bindtoy){ toyHist[el.dataset.bindtoy]=el.value; el.blur(); render(); return; }
   if(el.dataset.ship){ ship[el.dataset.ship]=el.value; return; }
   if(el.dataset.schedDone){ const x=S.sched.find(z=>z.id===el.dataset.schedDone); if(x){ const {id:_,...rest}=x; put("sched",x.id,{...rest,done:el.checked}).catch(()=>{mode="error";render();}); } return; }
