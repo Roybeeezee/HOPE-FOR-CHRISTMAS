@@ -152,7 +152,7 @@ let tab = (location.hash||"").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab = "dash";
 let db = null, mode = "connecting", loaded = {}, toySub = "summary", moreOpen = false;
 let hist = {q:"",dir:"",item:"",target:"",from:"",to:""};
-let toyHist = {q:"",dir:""}, srt = {stock:"name",toys:"age",q:"",rv:""};
+let toyMore = false, toyHist = {q:"",dir:""}, srt = {stock:"name",toys:"age",q:"",rv:""};
 let pendingSelect = null, renderDeferred = false, fbMode = false;
 let logSub = "entry", flash = "";
 let imp = {mode:"gifts",rows:[],busy:false,msg:"",text:"",by:"",date:""};
@@ -1452,7 +1452,9 @@ function toyStock(){
 }
 function vToys(){
   const st = toyStock();
-  const subs = [["summary","Summary"],["drop","Hand drop-off"],["sort","Sort to locations"],["loc","By location"],["count","Set gift counts"],["log","Log toys"],["partners","Poster collectors"],["list","Toy list"],["hist","History"],["reg","🎁 Registry"]];
+  const subs = [["summary","Summary"],["drop","Hand drop-off"],["partners","Poster collectors"],["sort","Sort to locations"],["list","Toy list"]];
+  const subsMore = [["loc","By location"],["count","Set gift counts"],["log","Log toys"],["hist","History"]];
+  const moreShown = toyMore || subsMore.some(x=>x[0]===toySub);
   let body = "";
   if(toySub==="summary"){
     const cell = (a,g)=> S.toys.filter(t=>t.age===a&&t.gender===g).reduce((s,t)=>s+((st[t.id]?.in||0)-(st[t.id]?.out||0)),0);
@@ -1525,7 +1527,7 @@ function vToys(){
     ${rows.map(t=>{const y=toy(t.toyId);return `<tr><td>${esc(t.date)}</td><td><span class="stamp ${t.dir==="in"?"in":"out"}">${t.dir==="in"?"IN":t.dir==="sort"?"SORT":"OUT"}</span></td><td>${esc(y?y.name:"(removed)")}</td><td>${y?esc(y.age+" · "+y.gender):""}</td><td class="n">${num(t.count)}</td><td>${esc(t.by)}</td><td>${esc(t.note)}</td>
     <td style="white-space:nowrap">${t.dir==="sort"?"":`<button class="link" data-act="edittoytx" data-id="${esc(t.id)}">Edit</button>`}<button class="link" data-act="deltoytx" data-id="${esc(t.id)}">Delete</button></td></tr>`}).join("")}</table></div>` : emptyMsg("No entries match.")}</div>`;
   }
-  return (flash?`<div class="banner">${esc(flash)}</div>`:"")+`<div class="hero"><b>Gifts</b><p>A Christmas shopping mall for families in need, held with local schools. Saturday, December 12, 9 am.</p></div><div class="sub">${subs.map(([k,l])=>`<button data-act="toysub" data-v="${k}" class="${k===toySub?"on":""}">${l}</button>`).join("")}</div>${body}`;
+  return (flash?`<div class="banner">${esc(flash)}</div>`:"")+`<h2 style="margin:4px 2px 10px">🎁 Gifts</h2><div class="sub">${subs.map(([k,l])=>`<button data-act="toysub" data-v="${k}" class="${k===toySub?"on":""}">${l}</button>`).join("")}<button data-act="toymore" class="${moreShown?"on":""}">${moreShown?"Less ▴":"More ▾"}</button></div>${moreShown?`<div class="sub">${subsMore.map(([k,l])=>`<button data-act="toysub" data-v="${k}" class="${k===toySub?"on":""}">${l}</button>`).join("")}</div>`:""}${body}`;
 }
 function toyTxFields(p,t){
   t = t||{};
@@ -2282,6 +2284,7 @@ document.addEventListener("click", async e=>{
     case "regcheck": regCheck(); break;
     case "regapply": regApply(); break;
     case "toysub": toySub=v; flash=""; render(); break;
+    case "toymore": toyMore=!toyMore; render(); break;
     case "logsub": logSub=v; flash=""; render(); break;
     case "addline": ship.lines.push({itemId:"",qty:"",unit:"unit",tgt:""}); render(); break;
     case "rmline": ship.lines.splice(+v,1); render(); break;
