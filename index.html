@@ -224,7 +224,7 @@ function subscribe(col){
     });
     loaded[col] = true;
     render();
-    if(COLS.every(c=>loaded[c])){ regSync(); wvPhotoSync(); truckTask(); if(!window.__presOnce){ window.__presOnce=true; presJoin(); } }
+    if(COLS.every(c=>loaded[c])){ regSync(); regBackfill(); wvPhotoSync(); truckTask(); if(!window.__presOnce){ window.__presOnce=true; presJoin(); } }
     if(fbMode && COLS.every(c=>loaded[c])) autoSeed();
     if(db && COLS.every(c=>loaded[c])) locSeed();
   }, ()=>{ mode="error"; render(); });
@@ -958,11 +958,30 @@ async function regApply(){
     regx={text:"",plan:null}; closeModal(); flash="Registry updated: "+plan.length+" item"+(plan.length>1?"s":"")+"."; render();
   }catch(e){ out.innerHTML='<div class="err">Could not save. Check the connection and tap Apply again.</div>'; }
 }
+/* A registry gift that has arrived is a real gift on hand: keep one toy + one "in" entry per registry item, equal to its arrived count */
+async function regStockSync(id,rec){
+  const r=rec||S.reg.find(x=>x.id===id); if(!r) return;
+  const rr={...r,id}, tid="regtoy-"+id, xid="regtx-"+id, a=rr.arrived||0, age=regAge(rr), nm=String(rr.name||"Registry gift").slice(0,120);
+  const t=S.toys.find(x=>x.id===tid), x=S.toyTx.find(y=>y.id===xid);
+  if(a>0){
+    if(!t||t.name!==nm||t.age!==age) await put("toys",tid,{name:nm,age,gender:"Either"});
+    if(!x||x.count!==a) await put("toyTx",xid,{date:x?x.date:today(),dir:"in",toyId:tid,count:a,by:x?x.by:((typeof myName==="function"&&myName())||"Registry"),note:"Registry gift arrived",ts:x?x.ts:Date.now()});
+  } else {
+    if(x) await del("toyTx",xid);
+    if(t) await del("toys",tid);
+  }
+}
+let regBackfilled=false;
+async function regBackfill(){
+  if(regBackfilled) return; regBackfilled=true;
+  try{ for(const r of S.reg){ if((r.arrived||0)>0 && !S.toyTx.some(y=>y.id==="regtx-"+r.id)) await regStockSync(r.id); } }catch(e){}
+}
 async function regArr(id,d){
   const r=S.reg.find(x=>x.id===id); if(!r) return;
   const a=Math.max(0,Math.min(r.bought,(r.arrived||0)+d)); if(a===(r.arrived||0)) return;
-  await put("reg",id,{...r,arrived:a});
-  flash=d>0?"Arrival counted. Add the toys to stock under Log toys.":"Arrival removed."; render();
+  const {id:_i,...rest}=r; const nr={...rest,arrived:a};
+  await put("reg",id,nr); await regStockSync(id,nr);
+  flash=d>0?"Arrival counted and added to your gifts on hand. Do not log it again.":"Arrival removed from your gifts on hand."; render();
 }
 const WV_GIFTS=[
  ["squish",'Squishmallows 12"',[["3-5",84],["6-8",84]],"168 = 42 cases x 4"],
@@ -2225,7 +2244,7 @@ async function qkUndo(){
 function qkDocPrev(){ const el=$("#ovl #qk_docprev"); if(el) el.innerHTML=qkDocs.length?qkDocs.map(u=>`<img src="${u}" alt="" style="height:56px;border-radius:8px;margin-right:6px">`).join("")+` ${qkDocs.length} paperwork photo${qkDocs.length>1?"s":""} added`:"No paperwork photos yet (required)"; }
 document.addEventListener("change", async e=>{
   const ra=e.target.closest&&e.target.closest("[data-regage]");
-  if(ra){ const r=S.reg.find(x=>x.id===ra.dataset.regage); if(r){ const {id:_i,...rest}=r; put("reg",r.id,{...rest,age:ra.value}).catch(()=>{}); } return; }
+  if(ra){ const r=S.reg.find(x=>x.id===ra.dataset.regage); if(r){ const {id:_i,...rest}=r; const nr={...rest,age:ra.value}; put("reg",r.id,nr).then(()=>regStockSync(r.id,nr)).catch(()=>{}); } return; }
   const d=e.target.closest&&e.target.closest("[data-qkdoc]");
   if(d&&d.files&&d.files.length){ for(const file of [...d.files]){ const url=await thumb(file); if(url) qkDocs.push(url); } qkDocPrev(); return; }
   const f=e.target.closest&&e.target.closest("[data-qkphoto]"); if(!f||!f.files||!f.files[0]) return;
