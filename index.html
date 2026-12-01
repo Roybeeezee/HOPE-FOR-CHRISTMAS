@@ -1471,7 +1471,7 @@ function toyStock(){
 }
 function vToys(){
   const st = toyStock();
-  const subs = [["summary","Summary"],["drop","Hand drop-off"],["partners","Poster collectors"],["sort","Sort to locations"],["list","Toy list"]];
+  const subs = [["summary","Summary"],["drop","Hand drop-off"],["partners","Poster collectors"],["donors","All donors"],["sort","Sort to locations"],["list","Toy list"]];
   const subsMore = [["loc","By location"],["count","Set gift counts"],["log","Log toys"],["hist","History"]];
   const moreShown = toyMore || subsMore.some(x=>x[0]===toySub);
   let body = "";
@@ -1497,6 +1497,8 @@ function vToys(){
     <div id="dp_err"></div><button class="btn" data-act="savedrop">Submit drop-off</button></div>`;
   } else if(toySub==="partners"){
     body = partnersHtml();
+  } else if(toySub==="donors"){
+    body = donorsHtml();
   } else if(toySub==="sort"){
     const locs = S.targets.filter(t=>t.type==="location").sort(byName);
     body = `<div class="card"><h2>Sort gifts to a location</h2>
@@ -1598,6 +1600,31 @@ function partnerSelect(p){
 }
 function readPartner(p){ const e=$("#"+p+"_pt"); return e?e.value:""; }
 function partTotals(){ const m={}; (S.donors||[]).forEach(d=>{ if(d.partnerId&&d.logged!==false){ const o=m[d.partnerId]||(m[d.partnerId]={n:0,k:0,last:""}); o.n+=(+d.total||0); o.k++; if((d.date||"")>o.last) o.last=d.date||""; } }); return m; }
+function donorRows(){
+  const M={};
+  (S.donors||[]).filter(d=>d.logged!==false).forEach(d=>{
+    const em=String(d.email||"").trim().toLowerCase(), ph=String(d.phone||"").replace(/\D/g,""), nm=String(d.name||d.partnerName||"").trim().toLowerCase();
+    const k=d.partnerId?("p:"+d.partnerId):(em?"e:"+em:(ph.length>=7?"t:"+ph:"n:"+nm)); if(k==="n:") return;
+    const o=M[k]||(M[k]={name:"",email:"",phone:"",k:0,n:0,first:"",last:"",poster:!!d.partnerId,thanked:true,what:[]});
+    o.name=o.name||d.name||d.partnerName||""; o.email=o.email||d.email||""; o.phone=o.phone||d.phone||"";
+    o.k++; o.n+=(+d.total||0); const dt=d.date||""; if(dt&&(!o.first||dt<o.first)) o.first=dt; if(dt>o.last) o.last=dt;
+    if(!d.thanked) o.thanked=false; if(d.summary&&o.what.length<3) o.what.push(d.summary);
+  });
+  return Object.values(M);
+}
+function noDropRows(){ const T=partTotals(); return (S.partners||[]).filter(x=>!((T[x.id]||{}).k>0)); }
+let dnQ="", dnSort="recent";
+function donorsHtml(){
+  let L=donorRows(); const q=dnQ.trim().toLowerCase(), nd=noDropRows(), toys=L.reduce((n,x)=>n+x.n,0), all=L.length;
+  if(q) L=L.filter(x=>[x.name,x.email,x.phone].join(" ").toLowerCase().includes(q));
+  const cmp={recent:(a,b)=>String(b.last).localeCompare(String(a.last)),name:(a,b)=>String(a.name).localeCompare(String(b.name)),most:(a,b)=>b.n-a.n,thank:(a,b)=>(a.thanked?1:0)-(b.thanked?1:0)||String(a.name).localeCompare(String(b.name))}[dnSort]||(()=>0);
+  L.sort(cmp);
+  return `<div class="card"><div class="bar"><h2 style="margin:0">Everyone who gave</h2><button class="btn alt sm" data-act="csv-donors">Export CSV</button></div>
+  <p class="small mute" style="margin-top:0">Every donor logged in this app: hand drop-offs, the truck and poster collectors. Registry and Amazon buyers are tracked by item, not by name, so they are not here.</p>
+  <div class="row" style="text-align:center"><div><b style="font-size:26px">${all}</b><div class="small mute">donors</div></div><div><b style="font-size:26px">${num(toys)}</b><div class="small mute">items logged</div></div><div><b style="font-size:26px">${nd.length}</b><div class="small mute">poster, no drop-off</div></div></div>
+  <div class="row" style="margin-top:8px"><label>Search<input data-dnq value="${esc(dnQ)}" placeholder="name, email, phone…"></label><label>Sort<select data-dns><option value="recent"${dnSort==="recent"?" selected":""}>Most recent</option><option value="name"${dnSort==="name"?" selected":""}>Name A to Z</option><option value="most"${dnSort==="most"?" selected":""}>Most items</option><option value="thank"${dnSort==="thank"?" selected":""}>Not thanked first</option></select></label></div></div>
+  <div class="card">${L.slice(0,80).map(x=>`<div style="border-top:1px solid #0001;padding:8px 0"><div class="bar"><div><b>${esc(x.name||"Unnamed")}</b>${x.poster?' <span class="small" style="background:#e8f1fb;border-radius:8px;padding:1px 6px">Poster</span>':""}<div class="small mute">${[x.phone,x.email].filter(Boolean).map(esc).join(" · ")}</div><div class="small mute">${esc(x.what.join("; ").slice(0,120))}</div></div><div style="text-align:right"><b style="font-size:20px">${num(x.n)}</b><div class="small mute">${x.k} gift${x.k>1?"s":""}${x.last?" · "+esc(x.last):""}</div><div class="small">${x.thanked?"Thanked":'<span style="color:#b3202a">Not thanked</span>'}</div></div></div></div>`).join("")||'<p class="small mute">No donors yet.</p>'}${L.length>80?`<p class="small mute">Showing 80 of ${L.length}. Search or export to see all.</p>`:""}</div>`;
+}
 function partnersHtml(){
   const P=S.partners||[], T=partTotals(), q=partQ.trim().toLowerCase();
   let L=P.map(x=>({...x,c:(T[x.id]||{}).n||0,dropped:((T[x.id]||{}).k||0)>0,last:(T[x.id]||{}).last||""})).sort((a,b)=>b.c-a.c||String(a.org||a.name).localeCompare(String(b.org||b.name)));
@@ -1609,7 +1636,7 @@ function partnersHtml(){
   <p class="small mute" style="margin-top:0">People who scanned the poster QR code and took a poster to a location. They are not part of the registry counts. A collector shows Signed up until their first drop-off is logged, then Dropped off.</p>
   <div class="row" style="text-align:center"><div><b style="font-size:26px">${signed}</b><div class="small mute">signed up</div></div><div><b style="font-size:26px">${active}</b><div class="small mute">dropped off</div></div><div><b style="font-size:26px">${num(total)}</b><div class="small mute">toys brought</div></div></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["all","All ("+P.length+")"],["signed","Signed up ("+signed+")"],["dropped","Dropped off ("+active+")"]].map(([k,t])=>`<button class="btn ${partF===k?"":"alt"}" data-act="partf" data-f="${k}" style="padding:8px 12px">${t}</button>`).join("")}</div>
-  <button class="btn alt sm" data-act="partimp" style="margin-top:8px">Add more from a sheet (optional)</button></div>
+  <button class="btn alt sm" data-act="csv-nodrop" style="margin-top:8px">Download: took a poster, no drop-off (${signed})</button> <button class="btn alt sm" data-act="partimp" style="margin-top:8px">Add more from a sheet (optional)</button></div>
   ${P.length?`<div class="card"><label>Search<input data-partq value="${esc(partQ)}" placeholder="name, business, email, phone…"></label>
   ${shown.map(x=>`<div style="border-top:1px solid #0001;padding:10px 0"><div class="bar"><div><b>${esc(x.org||x.name||"Unnamed")}</b>${x.org&&x.name?` <span class="small mute">${esc(x.name)}</span>`:""}<div class="small mute">${[x.city,x.phone,x.email].filter(Boolean).map(esc).join(" · ")}</div><div class="small mute">${[x.campus,x.hosting?"Hosting a toy drive: "+x.hosting:"",x.interest&&/^yes/i.test(x.interest)?"Wants to do more with Hope Center":""].filter(Boolean).map(esc).join(" · ")}</div></div><div style="text-align:right"><span class="small" style="display:inline-block;border-radius:10px;padding:2px 8px;background:${x.dropped?"#dff1d6":"#fff2cc"}">${x.dropped?"Dropped off":"Signed up"}</span><div><b style="font-size:22px">${x.c}</b></div><div class="small mute">toys${x.last?" · last "+esc(x.last):""}</div></div></div>
   <div style="margin-top:6px"><button class="btn alt" data-act="partdrop" data-id="${esc(x.id)}" style="padding:8px 14px">Log a drop-off</button> <button class="link" data-act="partdel" data-id="${esc(x.id)}">Remove</button></div></div>`).join("")||'<p class="small mute">No match.</p>'}
@@ -2008,6 +2035,8 @@ function csvFor(kind){
   if(kind==="contacts") return ["hope-city-contacts.csv",[["Name","Type","Organization","Role","Phone","Email","Note"],...S.contacts.slice().sort(byName).map(c=>[c.name,c.type,c.org,c.role,c.phone,c.email,c.note])]];
   if(kind==="targets"){ const c=calc(); const r=[["Partner/Event","Type","Item","Needed","Received","Delivered","Set aside now","Short"]]; S.targets.slice().sort(byName).forEach(t=>targetSummary(t,c).forEach(x=>r.push([t.name,t.type,itemName(x.iid),x.need,x.rec,x.dlv,x.hand,x.short]))); return ["hope-city-partners-events.csv",r]; }
   if(kind==="shop") return ["hope-city-shopping-list.csv",[["Item","Total short","Unassigned on hand","Still to get","Who it's for"],...shopRows().map(r=>[itemName(r.iid),r.short,r.general,r.buy,r.by.map(([n,q])=>n+": "+q).join("; ")])]];
+  if(kind==="donors"){ return ["hope-for-christmas-all-donors.csv",[["Name","Email","Phone","Gifts","Items","First gift","Last gift","Poster collector","Thanked","What they gave"],...donorRows().sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(x=>[x.name,x.email,x.phone,x.k,x.n,x.first,x.last,x.poster?"Yes":"",x.thanked?"Yes":"No",x.what.join("; ")])]]; }
+  if(kind==="nodrop"){ return ["hope-for-christmas-poster-no-dropoff.csv",[["Name","Business / group","Email","Phone","City","Campus","Signed up"],...noDropRows().map(x=>[x.name||"",x.org||"",x.email||"",x.phone||"",x.city||"",x.campus||"",x.added||""])]]; }
   if(kind==="toysum"){ const st=toyStock(); return ["hope-city-toys-by-age.csv",[["Age group",...GENDERS,"Total"],...AGES.map(a=>{const v=GENDERS.map(g=>S.toys.filter(t=>t.age===a&&t.gender===g).reduce((s,t)=>s+((st[t.id]?.in||0)-(st[t.id]?.out||0)),0));return [a,...v,v.reduce((x,y)=>x+y,0)]})]]; }
   if(kind==="toyloc"){ const r=[["Location","Age group","Boy","Girl","Either","Total"]]; S.targets.filter(t=>t.type==="location").sort(byName).forEach(l=>AGES.forEach(a=>{const v=GENDERS.map(g=>cellSorted(a,g,l.id)); if(v.some(Boolean)) r.push([l.name,a,...v,v.reduce((x,y)=>x+y,0)]);})); return ["hope-city-gifts-by-location.csv",r]; }
   if(kind==="toys"){ const st=toyStock(); return ["hope-city-toys.csv",[["Toy","Age","For","In","Out","On hand"],...S.toys.slice().sort(byName).map(t=>{const r=st[t.id]||{in:0,out:0};return [t.name,t.age,t.gender,r.in,r.out,r.in-r.out]})]]; }
@@ -2401,6 +2430,7 @@ document.addEventListener("click", async e=>{
 document.addEventListener("change", e=>{
   const el = e.target;
   if(el.dataset.bind){ hist[el.dataset.bind]=el.value; renderDeferred=false; if(document.activeElement) document.activeElement.blur(); render(); return; }
+  if(el.dataset.dns!==undefined){ dnSort=el.value; render(); return; }
   if(el.dataset.srt){ srt[el.dataset.srt]=el.value; el.blur(); render(); return; }
   if(el.dataset.bindtoy){ toyHist[el.dataset.bindtoy]=el.value; el.blur(); render(); return; }
   if(el.dataset.ship){ ship[el.dataset.ship]=el.value; return; }
@@ -2435,6 +2465,7 @@ document.addEventListener("input", e=>{
   if(el.dataset.ir!==undefined){ const r=imp.rows[+el.dataset.ir]; if(r){ const f=el.dataset.f; r[f]= f==="include"?el.checked:el.value; } return; }
   if(el.dataset.line!==undefined && el.dataset.f){ ship.lines[+el.dataset.line][el.dataset.f]=el.value; return; }
   if(el.dataset.bind==="q"){ hist.q=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-bind=q]",pos); }
+  if(el.dataset.dnq!==undefined){ dnQ=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-dnq]",pos); return; }
   if(el.dataset.partq!==undefined){ partQ=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-partq]",pos); return; }
   if(el.dataset.conq!==undefined){ conQ=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-conq]",pos); return; }
   if(el.dataset.bindtoy==="q"){ toyHist.q=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-bindtoy=q]",pos); }
