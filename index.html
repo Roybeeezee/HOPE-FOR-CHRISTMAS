@@ -1425,7 +1425,7 @@ function toyStock(){
 }
 function vToys(){
   const st = toyStock();
-  const subs = [["summary","Summary"],["drop","Hand drop-off"],["sort","Sort to locations"],["loc","By location"],["count","Set gift counts"],["log","Log toys"],["partners","Poster partners"],["list","Toy list"],["hist","History"],["reg","🎁 Registry"]];
+  const subs = [["summary","Summary"],["drop","Hand drop-off"],["sort","Sort to locations"],["loc","By location"],["count","Set gift counts"],["log","Log toys"],["partners","Poster collectors"],["list","Toy list"],["hist","History"],["reg","🎁 Registry"]];
   let body = "";
   if(toySub==="summary"){
     const cell = (a,g)=> S.toys.filter(t=>t.age===a&&t.gender===g).reduce((s,t)=>s+((st[t.id]?.in||0)-(st[t.id]?.out||0)),0);
@@ -1535,29 +1535,47 @@ function donorBlock(p){
   <div class="row"><label>Full name<input id="${p}_dn" autocomplete="off"></label><label>Phone (optional)<input id="${p}_dp" type="tel" inputmode="tel" autocomplete="off"></label><label>Email (required)<input id="${p}_de" type="email" inputmode="email" autocomplete="off"></label></div>
   <button class="link" data-act="donorqr">Show the sign-in QR code for donors</button></div>`;
 }
-let partQ="", dropPartner="", partShow=40;
+let partQ="", dropPartner="", partShow=40, partF="all";
+function partOptions(p,q,sel){
+  const T=partTotals(); q=String(q||"").trim().toLowerCase();
+  let L=(S.partners||[]).slice().sort((a,b)=>String(a.org||a.name).localeCompare(String(b.org||b.name)));
+  if(q) L=L.filter(x=>[x.name,x.org,x.email,x.phone,x.city].join(" ").toLowerCase().includes(q));
+  return '<option value="">'+(q&&!L.length?"No match. Try another spelling":"Not a poster collector")+'</option>'+L.map(x=>{ const k=(T[x.id]||{}).k||0; return `<option value="${esc(x.id)}"${x.id===sel?" selected":""}>${esc(x.org||x.name)}${x.org&&x.name?" ("+esc(x.name)+")":""}${k?" · dropped off "+k+"x":""}</option>`; }).join("");
+}
 function partnerSelect(p){
-  const L=(S.partners||[]).slice().sort((a,b)=>String(a.org||a.name).localeCompare(String(b.org||b.name))); if(!L.length) return ""; const sel=dropPartner; dropPartner="";
-  return `<label>Came through a poster partner? (optional)<select id="${p}_pt"><option value="">No, not through a poster</option>${L.map(x=>`<option value="${esc(x.id)}"${x.id===sel?" selected":""}>${esc(x.org||x.name)}${x.org&&x.name?" ("+esc(x.name)+")":""}</option>`).join("")}</select></label>`;
+  if(!(S.partners||[]).length) return ""; const sel=dropPartner; dropPartner="";
+  return `<label>Poster collector? (optional, they can come back any time)<input id="${p}_ps" placeholder="Search name, business, email or phone" autocomplete="off"><select id="${p}_pt" size="1" style="margin-top:4px">${partOptions(p,"",sel)}</select></label><div id="${p}_ptag"></div>`;
 }
 function readPartner(p){ const e=$("#"+p+"_pt"); return e?e.value:""; }
-function partTotals(){ const m={}; (S.donors||[]).forEach(d=>{ if(d.partnerId&&d.logged!==false){ const o=m[d.partnerId]||(m[d.partnerId]={n:0,last:""}); o.n+=(+d.total||0); if((d.date||"")>o.last) o.last=d.date||""; } }); return m; }
+function partTotals(){ const m={}; (S.donors||[]).forEach(d=>{ if(d.partnerId&&d.logged!==false){ const o=m[d.partnerId]||(m[d.partnerId]={n:0,k:0,last:""}); o.n+=(+d.total||0); o.k++; if((d.date||"")>o.last) o.last=d.date||""; } }); return m; }
 function partnersHtml(){
   const P=S.partners||[], T=partTotals(), q=partQ.trim().toLowerCase();
-  let L=P.map(x=>({...x,c:(T[x.id]||{}).n||0,last:(T[x.id]||{}).last||""})).sort((a,b)=>b.c-a.c||String(a.org||a.name).localeCompare(String(b.org||b.name)));
-  const total=L.reduce((n,x)=>n+x.c,0), active=L.filter(x=>x.c>0).length;
-  if(q) L=L.filter(x=>[x.name,x.org,x.city,x.email,x.phone].join(" ").toLowerCase().includes(q));
+  let L=P.map(x=>({...x,c:(T[x.id]||{}).n||0,dropped:((T[x.id]||{}).k||0)>0,last:(T[x.id]||{}).last||""})).sort((a,b)=>b.c-a.c||String(a.org||a.name).localeCompare(String(b.org||b.name)));
+  const total=L.reduce((n,x)=>n+x.c,0), active=L.filter(x=>x.dropped).length, signed=L.length-active;
+  if(partF==="signed") L=L.filter(x=>!x.dropped); else if(partF==="dropped") L=L.filter(x=>x.dropped);
+  if(q) L=L.filter(x=>[x.name,x.org,x.city,x.email,x.phone,x.campus].join(" ").toLowerCase().includes(q));
   const shown=L.slice(0,partShow);
-  return `<div class="card"><h2 style="margin-top:0">Poster partners</h2>
-  <p class="small mute" style="margin-top:0">The people and businesses who scanned the poster QR code. Toys that come through them are counted here by themselves.</p>
-  <div class="row" style="text-align:center"><div><b style="font-size:26px">${P.length}</b><div class="small mute">partners</div></div><div><b style="font-size:26px">${active}</b><div class="small mute">have collected</div></div><div><b style="font-size:26px">${num(total)}</b><div class="small mute">toys collected</div></div></div>
+  return `<div class="card"><h2 style="margin-top:0">Poster collectors</h2>
+  <p class="small mute" style="margin-top:0">People who scanned the poster QR code and took a poster to a location. They are not part of the registry counts. A collector shows Signed up until their first drop-off is logged, then Dropped off.</p>
+  <div class="row" style="text-align:center"><div><b style="font-size:26px">${signed}</b><div class="small mute">signed up</div></div><div><b style="font-size:26px">${active}</b><div class="small mute">dropped off</div></div><div><b style="font-size:26px">${num(total)}</b><div class="small mute">toys brought</div></div></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["all","All ("+P.length+")"],["signed","Signed up ("+signed+")"],["dropped","Dropped off ("+active+")"]].map(([k,t])=>`<button class="btn ${partF===k?"":"alt"}" data-act="partf" data-f="${k}" style="padding:8px 12px">${t}</button>`).join("")}</div>
   <button class="btn" data-act="partimp" style="width:100%;margin-top:8px">Upload the poster sign-up sheet</button></div>
-  ${P.length?`<div class="card"><label>Search<input data-partq value="${esc(partQ)}" placeholder="name, business, city, phone…"></label>
-  ${shown.map(x=>`<div style="border-top:1px solid #0001;padding:10px 0"><div class="bar"><div><b>${esc(x.org||x.name||"Unnamed")}</b>${x.org&&x.name?` <span class="small mute">${esc(x.name)}</span>`:""}<div class="small mute">${[x.city,x.phone,x.email].filter(Boolean).map(esc).join(" · ")}</div></div><div style="text-align:right"><b style="font-size:22px">${x.c}</b><div class="small mute">toys${x.last?" · last "+esc(x.last):""}</div></div></div>
+  ${P.length?`<div class="card"><label>Search<input data-partq value="${esc(partQ)}" placeholder="name, business, email, phone…"></label>
+  ${shown.map(x=>`<div style="border-top:1px solid #0001;padding:10px 0"><div class="bar"><div><b>${esc(x.org||x.name||"Unnamed")}</b>${x.org&&x.name?` <span class="small mute">${esc(x.name)}</span>`:""}<div class="small mute">${[x.city,x.phone,x.email].filter(Boolean).map(esc).join(" · ")}</div><div class="small mute">${[x.campus,x.hosting?"Hosting a toy drive: "+x.hosting:"",x.interest&&/^yes/i.test(x.interest)?"Wants to do more with Hope Center":""].filter(Boolean).map(esc).join(" · ")}</div></div><div style="text-align:right"><span class="small" style="display:inline-block;border-radius:10px;padding:2px 8px;background:${x.dropped?"#dff1d6":"#fff2cc"}">${x.dropped?"Dropped off":"Signed up"}</span><div><b style="font-size:22px">${x.c}</b></div><div class="small mute">toys${x.last?" · last "+esc(x.last):""}</div></div></div>
   <div style="margin-top:6px"><button class="btn alt" data-act="partdrop" data-id="${esc(x.id)}" style="padding:8px 14px">Log a drop-off</button> <button class="link" data-act="partdel" data-id="${esc(x.id)}">Remove</button></div></div>`).join("")||'<p class="small mute">No match.</p>'}
   ${L.length>partShow?`<button class="btn alt" data-act="partmore" style="width:100%;margin-top:8px">Show more (${L.length-partShow} left)</button>`:""}</div>`:""}`;
 }
 let px={text:"",plan:null};
+function partFind(em){ em=String(em||"").trim().toLowerCase(); if(!em||em.indexOf("@")<1) return null; return (S.partners||[]).find(x=>String(x.email||"").trim().toLowerCase()===em)||null; }
+function partFill(p,x,fromSelect){
+  const set=(k,v)=>{ const e=$("#"+p+k); if(e&&v&&!e.value.trim()) e.value=v; };
+  set("_dn",x.name||""); set("_dp",x.phone||""); set("_de",x.email||"");
+  const sel=$("#"+p+"_pt"); if(sel&&sel.value!==x.id) sel.value=x.id;
+  const t=$("#"+p+"_ptag"); if(t) t.innerHTML=`<div class="small" style="background:#e8f1fb;border-radius:8px;padding:6px 10px;margin:6px 0"><b>Poster collector</b>${x.org?" · "+esc(x.org):""}. Found in the list. Only enter what they brought.</div>`;
+}
+document.addEventListener("input",e=>{ const el=e.target; if(!el||!el.id||!/_ps$/.test(el.id)) return; const p=el.id.slice(0,-3), sel=$("#"+p+"_pt"); if(!sel) return; sel.innerHTML=partOptions(p,el.value,""); if(el.value.trim()&&sel.options.length===2){ sel.selectedIndex=1; sel.dispatchEvent(new Event("change",{bubbles:true})); } });
+document.addEventListener("input",e=>{ const el=e.target; if(!el||!el.id||!/_de$/.test(el.id)) return; const p=el.id.slice(0,-3), x=partFind(el.value); if(x) partFill(p,x); });
+document.addEventListener("change",e=>{ const el=e.target; if(!el||!el.id||!/_pt$/.test(el.id)) return; const p=el.id.slice(0,-3), t=$("#"+p+"_ptag"); if(!el.value){ if(t) t.innerHTML=""; return; } const x=(S.partners||[]).find(z=>z.id===el.value); if(x) partFill(p,x); });
 function partImportForm(){
   return `<h2>Upload the poster sign-up sheet</h2><p class="small mute" style="margin-top:0">Choose the spreadsheet of people who scanned the QR code (Excel or CSV). You can upload a newer sheet any time. Only new people are added, and nobody's toy counts change.</p>
   <label style="font-weight:700">Choose the file<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-partfile style="font-size:16px;padding:14px"></label>
@@ -1581,13 +1599,16 @@ function partCheck(){
   const H=rows[hi].map(x=>x.toLowerCase()), idx=re=>H.findIndex(x=>re.test(x));
   const cEm=idx(/e-?mail/), cPh=idx(/phone|mobile|cell/), cOrg=idx(/business|company|organi[sz]ation|^org|store|location name|site/), cCity=idx(/city|town/), cAd=idx(/address|street|zip|postal/);
   let cNm=idx(/full name|^name|contact|first/); if(cNm<0||cNm===cOrg) cNm=H.findIndex((x,i)=>/name/.test(x)&&i!==cOrg);
-  const known=new Set([cEm,cPh,cOrg,cCity,cAd,cNm].filter(i=>i>=0)), digits=v=>String(v||"").replace(/\D/g,"");
+  const cSid=idx(/submission/), cCamp=idx(/campus/), cVer=idx(/verified/), cHost=idx(/gather|toy drive|event/), cInt=idx(/involved|follow/), cDate=idx(/date/);
+  const known=new Set([cEm,cPh,cOrg,cCity,cAd,cNm,cSid,cCamp,cVer,cHost,cInt,cDate,idx(/^first/),idx(/^last/)].filter(i=>i>=0)), digits=v=>String(v||"").replace(/\D/g,"");
   const keyOf=x=>x.email?x.email.toLowerCase():(digits(x.phone).length>=7?"p"+digits(x.phone).slice(-10):("n"+(x.name+"|"+x.org).toLowerCase()));
   const have=new Set((S.partners||[]).map(keyOf)), seen=new Set(), add=[]; let dup=0, blank=0;
   for(const r of rows.slice(hi+1)){
     const g=i=>i>=0?(r[i]||"").trim():"";
     let name=g(cNm); const first=idx(/first/), last=idx(/last/); if(first>=0&&last>=0&&first!==cNm&&!/last/.test(H[cNm]||"")) name=(g(first)+" "+g(last)).trim()||name;
-    const x={name,org:g(cOrg),email:g(cEm),phone:g(cPh),city:g(cCity)||g(cAd)};
+    const x={name,org:g(cOrg),email:g(cEm),phone:g(cPh).replace(/^\s*(mobile|work|home|cell|phone)\s*:\s*/i,""),city:g(cCity)||g(cAd)};
+    if(cSid>=0&&g(cSid)) x.sid=g(cSid).replace(/\.0$/,""); if(cCamp>=0&&g(cCamp)) x.campus=g(cCamp).replace(/ campus$/i,""); if(cVer>=0&&g(cVer)) x.verified=/^(true|yes)$/i.test(g(cVer))?"yes":"no";
+    if(cHost>=0&&g(cHost)&&!/^(no|n\/?a|na|none|not sure)\.?$/i.test(g(cHost))) x.hosting=g(cHost).slice(0,120); if(cInt>=0&&g(cInt)) x.interest=g(cInt).slice(0,60);
     if(!x.name&&!x.org&&!x.email&&!x.phone){ blank++; continue; }
     const notes=r.map((v,i)=>known.has(i)||!String(v||"").trim()?"":rows[hi][i]+": "+v).filter(Boolean).join("; ").slice(0,300); if(notes) x.notes=notes;
     const k=keyOf(x); if(have.has(k)||seen.has(k)){ dup++; continue; } seen.add(k); add.push(x);
@@ -1598,8 +1619,8 @@ function partCheck(){
 }
 async function partApply(){
   const plan=px.plan||[]; if(!plan.length) return; const out=$("#ovl #px_out"); out.innerHTML='<p class="small mute">Saving…</p>';
-  try{ for(let i=0;i<plan.length;i+=15) await Promise.all(plan.slice(i,i+15).map(x=>put("partners",uid(),{...x,src:"poster",added:today()})));
-    px={text:"",plan:null}; closeModal(); flash=plan.length+" poster partner"+(plan.length>1?"s":"")+" added."; toySub="partners"; render();
+  try{ for(let i=0;i<plan.length;i+=15) await Promise.all(plan.slice(i,i+15).map(x=>put("partners",uid(),{...x,src:"poster",status:"signed up",added:today()})));
+    px={text:"",plan:null}; closeModal(); flash=plan.length+" poster collector"+(plan.length>1?"s":"")+" signed up."; toySub="partners"; render();
   }catch(e){ out.innerHTML='<div class="err">Could not save every one. Tap the file again and it will add only the ones that are missing.</div>'; }
 }
 function readDonor(p){ const g=k=>{ const e=$("#"+p+k); return e?e.value.trim():""; }; return {id:dsel[p]||"",name:g("_dn"),phone:g("_dp"),email:g("_de")}; }
@@ -2219,7 +2240,8 @@ document.addEventListener("click", async e=>{
     case "partmore": partShow+=40; render(); break;
     case "partdrop": dropPartner=b.dataset.id; toySub="drop"; render(); window.scrollTo(0,0); break;
     case "partdel": { const x=(S.partners||[]).find(z=>z.id===b.dataset.id); if(x&&await ask("Remove this partner?",(x.org||x.name)+" will leave the list. Past toy counts stay in History.","Remove")) put_del("partners",x.id); break; }
-    case "donorpick": { const d=(S.donors||[]).find(x=>x.id===b.dataset.id); if(d){ const p=b.dataset.p; dsel[p]=d.id; $("#"+p+"_dn").value=d.name||""; $("#"+p+"_dp").value=d.phone||""; $("#"+p+"_de").value=d.email||""; } break; }
+    case "partf": { partF=b.dataset.f||"all"; partShow=40; render(); break; }
+    case "donorpick": { const d=(S.donors||[]).find(x=>x.id===b.dataset.id); if(d){ const p=b.dataset.p; dsel[p]=d.id; $("#"+p+"_dn").value=d.name||""; $("#"+p+"_dp").value=d.phone||""; $("#"+p+"_de").value=d.email||""; const px2=partFind(d.email); if(px2) partFill(p,px2); } break; }
     case "donorqr": openModal(`<h2>Donor sign-in</h2><p class="small mute" style="margin-top:0">Show this to the donor. They scan it with their phone camera, type their name, phone and email, and tap Send. Their name then shows up here to pick.</p><div style="text-align:center"><img src="donate/qr.png" alt="QR code" style="width:260px;max-width:100%;image-rendering:pixelated"></div><p class="small mute" style="text-align:center;word-break:break-all">${esc(location.href.replace(/[#?].*$/,"").replace(/[^/]*$/,"")+"donate/")}</p><div class="acts"><button class="btn" data-act="closem">Close</button></div>`); break;
     case "dthopen": { const d=(S.donors||[]).find(x=>x.id===b.dataset.id); if(d) donorThank(d); break; }
     case "dthmail": { const d=(S.donors||[]).find(x=>x.id===b.dataset.id); if(d){ location.href="mailto:"+encodeURIComponent(d.email)+"?subject="+encodeURIComponent("Thank you from Hope for Christmas")+"&body="+encodeURIComponent(mv("dth_t")); } break; }
