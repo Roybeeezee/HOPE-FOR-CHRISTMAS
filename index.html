@@ -482,13 +482,14 @@ document.addEventListener("change",ev=>{ if(ev.target&&ev.target.matches&&ev.tar
 new MutationObserver(()=>{ if($("#ovl #em_btns") && !$("#ovl #em_btns").innerHTML && !$("#ovl #em_note").innerHTML) emailRefresh(); }).observe(document.documentElement,{childList:true,subtree:true});
 
 /* ---------- Event equipment ---------- */
-let equipView = "item";
+let equipView = "item", equipQ="", equipSec="", equipLoc="", equipSort="sheet";
 const EQ_SRC = {own:"We have it", borrow:"Borrowing it", get:"Need to get it"};
 const eqPlaces = e => (e.places||[]).filter(p=>p.where&&(+p.qty)>0);
 const eqAssigned = e => eqPlaces(e).reduce((a,p)=>a+(+p.qty||0),0);
 function eqStatus(e){
   const have=+e.have||0, as=eqAssigned(e);
   if(!as) return {t:"NOT ASSIGNED",cls:"out",d:0};
+  if(e.have==null||e.have==="") return {t:"NOT COUNTED YET",cls:"in",d:0};
   if(as>have) return {t:"SHORT "+num(as-have),cls:"in",d:as-have};
   if(have>as) return {t:"SPARE "+num(have-as),cls:"out",d:0};
   return {t:"ENOUGH",cls:"out",d:0};
@@ -499,12 +500,18 @@ function eqKnownPlaces(){
   return [...set].sort();
 }
 function vEquip(){
-  const list=S.equip.slice().sort(byName);
+  const all=S.equip.filter(e=>!e.gone), secs=[...new Set(all.map(e=>e.sec).filter(Boolean))], locs=[...new Set(all.flatMap(e=>eqPlaces(e).map(p=>p.where)))].sort();
+  if(equipSec&&!secs.includes(equipSec)) equipSec=""; if(equipLoc&&!locs.includes(equipLoc)) equipLoc="";
+  const eq=equipQ.trim().toLowerCase();
+  let list=all.filter(e=>(!equipSec||e.sec===equipSec)&&(!equipLoc||eqPlaces(e).some(p=>p.where===equipLoc))&&(!eq||[e.name,e.sec,e.area,e.ret,e.who,e.note].join(" ").toLowerCase().includes(eq)));
+  if(equipSort==="name") list.sort(byName); else if(equipSort==="area") list.sort((a,b)=>String(a.area||"~").localeCompare(String(b.area||"~"))||byName(a,b)); else if(equipSort==="short") list.sort((a,b)=>eqStatus(b).d-eqStatus(a).d||byName(a,b)); else list.sort((a,b)=>(+a.row||9999)-(+b.row||9999)||byName(a,b));
   const short=list.filter(e=>eqStatus(e).d>0), unas=list.filter(e=>!eqAssigned(e));
   const head=`<div class="card"><div class="bar"><h2 style="margin:0">🧰 Event equipment</h2><div><button class="btn alt sm" data-act="equipbulk">Add a list</button> <button class="btn sm" data-act="newequip">+ Add equipment</button></div></div>
   <p class="small mute" style="margin-top:0">What we own or need for the event, and where each piece goes. “Have” is how many we have. Under “Goes to” say which station or location gets how many. The app tells you when we are short.</p>
   <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm ${equipView==="item"?"":"alt"}" data-act="equipview" data-v="item">By item</button><button class="btn sm ${equipView==="place"?"":"alt"}" data-act="equipview" data-v="place">By location</button><button class="btn alt sm" data-act="equipprint">Print</button></div>
+  ${secs.length||locs.length?`<div class="row" style="margin-top:8px"><label style="flex:2 1 160px;margin:0">Find<input data-eqq="1" value="${esc(equipQ)}" placeholder="item, area, who…" autocomplete="off"></label>${secs.length?`<label style="flex:1 1 140px;margin:0">Section<select data-eqf="sec"><option value="">All</option>${secs.map(x=>`<option value="${esc(x)}"${equipSec===x?" selected":""}>${esc(x)}</option>`).join("")}</select></label>`:""}${locs.length?`<label style="flex:1 1 130px;margin:0">Location<select data-eqf="loc"><option value="">All</option>${locs.map(x=>`<option value="${esc(x)}"${equipLoc===x?" selected":""}>${esc(x)}</option>`).join("")}</select></label>`:""}<label style="flex:1 1 130px;margin:0">Sort<select data-eqf="sort"><option value="sheet"${equipSort==="sheet"?" selected":""}>Sheet order</option><option value="name"${equipSort==="name"?" selected":""}>Name A-Z</option><option value="area"${equipSort==="area"?" selected":""}>Where it goes</option><option value="short"${equipSort==="short"?" selected":""}>Short first</option></select></label></div>`:""}
   ${list.length?`<p style="margin:10px 0 0"><b>${list.length}</b> items · ${short.length?`<span class="stamp in">${short.length} SHORT</span>`:"nothing short"}${unas.length?` · <span class="stamp out">${unas.length} not assigned yet</span>`:""}</p>`:""}</div>`;
+  if(!list.length&&all.length) return head+`<div class="card"><p class="mute">No items match. Clear the filters above.</p></div>`;
   if(!list.length) return head+`<div class="card"><p class="mute">Nothing here yet. Tap <b>Add a list</b> to type or paste everything at once, like “Red carpet, 1”.</p></div>`;
   if(equipView==="place"){
     const by={}; list.forEach(e=>eqPlaces(e).forEach(p=>{ (by[p.where]=by[p.where]||[]).push([e,+p.qty]); }));
@@ -513,7 +520,7 @@ function vEquip(){
       +(unas.length?`<div class="card"><h3 style="margin-top:0">Not assigned yet</h3><p class="small">${unas.map(e=>esc(e.name)).join(", ")}</p></div>`:"");
   }
   return head+`<div class="card"><div class="tbl"><table><tr><th>Item</th><th class="n">Have</th><th>Goes to</th><th></th></tr>${list.map(e=>{const st=eqStatus(e);const pl=eqPlaces(e).map(p=>esc(p.where)+" ("+num(+p.qty)+")").join(", ");
-    return `<tr><td><b>${esc(e.name)}</b>${e.source&&e.source!=="own"?`<div class="small mute">${esc(EQ_SRC[e.source]||"")}</div>`:""}${e.note?`<div class="small mute">${esc(e.note)}</div>`:""}</td><td class="n">${num(+e.have||0)}</td><td class="small">${pl||'<span class="mute">—</span>'}</td><td style="white-space:nowrap"><span class="stamp ${st.cls}">${esc(st.t)}</span><div><button class="link" data-act="editequip" data-id="${esc(e.id)}">Edit</button><button class="link" data-act="delequip" data-id="${esc(e.id)}">Delete</button></div></td></tr>`;}).join("")}</table></div></div>`;
+    return `<tr><td><b>${esc(e.name)}</b>${e.sec?`<div class="small mute">${esc(e.sec)}${e.stat?" · "+esc(e.stat):""}</div>`:""}${e.area||e.ret||e.who?`<div class="small mute">${[e.area?"Goes: "+e.area:"",e.ret?"Return: "+e.ret:"",e.who?"Handling: "+e.who:""].filter(Boolean).map(esc).join(" · ")}</div>`:""}${e.source&&e.source!=="own"?`<div class="small mute">${esc(EQ_SRC[e.source]||"")}</div>`:""}${e.note?`<div class="small mute">${esc(e.note)}</div>`:""}</td><td class="n">${e.have==null||e.have===""?'<span class="mute">?</span>':num(+e.have||0)}${e.need?`<div class="small mute">need ${num(+e.need)}</div>`:""}</td><td class="small">${pl||'<span class="mute">—</span>'}</td><td style="white-space:nowrap"><span class="stamp ${st.cls}">${esc(st.t)}</span><div><button class="link" data-act="editequip" data-id="${esc(e.id)}">Edit</button><button class="link" data-act="delequip" data-id="${esc(e.id)}">Delete</button></div></td></tr>`;}).join("")}</table></div></div>`;
 }
 function equipForm(e){
   e=e||{}; const pl=(e.places||[]).slice(); while(pl.length<5) pl.push({where:"",qty:""});
@@ -529,10 +536,10 @@ function equipForm(e){
 async function saveEquip(id){
   const name=mv("eq_name").trim(), err=m=>{ $("#ovl #eq_err").innerHTML=`<div class="err">${esc(m)}</div>`; };
   if(!name) return err("Type what the equipment is.");
-  const have=Math.max(0,Math.round(+mv("eq_have")||0)); const places=[];
+  const have=mv("eq_have").trim()===""?"":Math.max(0,Math.round(+mv("eq_have")||0)); const places=[];
   for(let i=0;i<12;i++){ const w=mv("eq_w"+i); if(w===""&&mv("eq_q"+i)==="") { if(i>=5) break; continue; } const wt=w.trim().slice(0,80), q=Math.max(0,Math.round(+mv("eq_q"+i)||0)); if(wt&&q) places.push({where:wt,qty:q}); }
   const old=id?S.equip.find(x=>x.id===id):null;
-  try{ await put("equip", id||uid(), {name:name.slice(0,120),have,source:mv("eq_src"),places,note:mv("eq_note").trim().slice(0,400),ts:old?.ts||Date.now()}); closeModal(); }
+  try{ await put("equip", id||uid(), {...(old?(({id:_i,...r})=>r)(old):{}),name:name.slice(0,120),have,source:mv("eq_src"),places,note:mv("eq_note").trim().slice(0,400),ts:old?.ts||Date.now()}); closeModal(); }
   catch(e){ mode="error"; render(); }
 }
 function equipBulkForm(){
@@ -2444,6 +2451,7 @@ document.addEventListener("click", async e=>{
 document.addEventListener("change", e=>{
   const el = e.target;
   if(el.dataset.bind){ hist[el.dataset.bind]=el.value; renderDeferred=false; if(document.activeElement) document.activeElement.blur(); render(); return; }
+  if(el.dataset.eqf){ if(el.dataset.eqf==="sec") equipSec=el.value; else if(el.dataset.eqf==="loc") equipLoc=el.value; else equipSort=el.value; el.blur(); render(); return; }
   if(el.dataset.dns!==undefined){ dnSort=el.value; render(); return; }
   if(el.dataset.srt){ srt[el.dataset.srt]=el.value; el.blur(); render(); return; }
   if(el.dataset.bindtoy){ toyHist[el.dataset.bindtoy]=el.value; el.blur(); render(); return; }
@@ -2480,6 +2488,7 @@ document.addEventListener("input", e=>{
   if(el.dataset.line!==undefined && el.dataset.f){ ship.lines[+el.dataset.line][el.dataset.f]=el.value; return; }
   if(el.dataset.bind==="q"){ hist.q=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-bind=q]",pos); }
   if(el.dataset.dnq!==undefined){ dnQ=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-dnq]",pos); return; }
+  if(el.dataset.eqq!==undefined){ equipQ=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-eqq]",pos); return; }
   if(el.dataset.partq!==undefined){ partQ=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-partq]",pos); return; }
   if(el.dataset.conq!==undefined){ conQ=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-conq]",pos); return; }
   if(el.dataset.bindtoy==="q"){ toyHist.q=el.value; const pos=el.selectionStart; renderDeferredSearch("[data-bindtoy=q]",pos); }
